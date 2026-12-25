@@ -1,0 +1,103 @@
+import type { Account, Category, Entry, Tag } from '../types';
+import { formatMoney } from '../lib/currencies';
+import { entryMainAmount } from '../lib/budgets';
+import { entryStatus } from '../lib/entryStatus';
+import { todayISO } from '../lib/date';
+import { useT } from '../lib/i18n';
+
+export function EntryRow({
+  entry,
+  accounts,
+  categories,
+  tags,
+  mainCurrency,
+  onClick,
+}: {
+  entry: Entry;
+  accounts: Map<string, Account>;
+  categories: Map<string, Category>;
+  tags: Map<string, Tag>;
+  mainCurrency: string;
+  onClick?: () => void;
+}) {
+  const t = useT();
+  const account = accounts.get(entry.accountId);
+  const toAccount = entry.toAccountId ? accounts.get(entry.toAccountId) : undefined;
+  const category = entry.categoryId ? categories.get(entry.categoryId) : undefined;
+  const icon = entry.type === 'transfer' ? '🔁' : category?.icon ?? (entry.type === 'income' ? '💰' : '🧾');
+  const color = entry.type === 'transfer' ? '#2F6FED' : category?.color ?? (entry.type === 'income' ? '#1E9E6A' : '#64748B');
+  const title =
+    entry.description ||
+    category?.name ||
+    (entry.type === 'income' ? t('type.income') : entry.type === 'transfer' ? t('entry.transferTitle') : t('type.expense'));
+  const tagNames = entry.tags.map((id) => tags.get(id)?.name).filter(Boolean);
+  const metaParts = [account?.name ?? t('entry.removedAccount')];
+  if (tagNames.length > 0) metaParts.push(tagNames.join(', '));
+  if (entry.location) metaParts.push(entry.location);
+  const sign = entry.type === 'expense' ? '−' : entry.type === 'income' ? '+' : '';
+  const converted = entry.type !== 'transfer' && entry.currency !== mainCurrency ? entryMainAmount(entry) : null;
+  const today = todayISO();
+  const status = entryStatus(entry);
+  const pending = status === 'pending';
+  const notDone = status === 'not_done';
+  const future = entry.date > today;
+  const due = pending && !future;
+  const rowClass = `entry-row${pending ? ' pending' : ''}${notDone ? ' not-done' : ''}`;
+
+  return (
+    <button type="button" className={rowClass} onClick={onClick}>
+      <span className="avatar" style={{ background: `${color}22` }}>
+        {icon}
+      </span>
+      <span className="entry-row-main">
+        <strong className="entry-row-title">{title}</strong>
+        <small className="entry-row-meta">
+          {category && entry.type !== 'transfer' ? `${category.name} · ` : ''}
+          {entry.type === 'transfer' && toAccount ? `${account?.name ?? ''} → ${toAccount.name}` : metaParts.join(' · ')}
+        </small>
+        {(entry.recurringId || pending || notDone) && (
+          <span className="entry-row-badges">
+            {entry.recurringId && (
+              <small className="entry-row-badge">
+                <span>↻ {t('entry.recurringBadge')}</span>
+              </small>
+            )}
+            {pending && future && (
+              <small className="entry-row-badge future">
+                <span>🗓 {t('entry.futureBadge')}</span>
+              </small>
+            )}
+            {due && (
+              <small className="entry-row-badge due">
+                <span>⏳ {t('entry.dueBadge')}</span>
+              </small>
+            )}
+            {notDone && (
+              <small className="entry-row-badge not-done">
+                <span>✕ {t('entry.notDoneBadge')}</span>
+              </small>
+            )}
+          </span>
+        )}
+      </span>
+      <span className="entry-row-amount">
+        <strong className={`amount-${entry.type}`}>
+          {sign}
+          {formatMoney(entry.amount, entry.currency)}
+        </strong>
+        {converted !== null && <small>≈ {formatMoney(converted, mainCurrency)}</small>}
+        {entry.type === 'transfer' && toAccount && entry.toAmount !== undefined && toAccount.currency !== entry.currency && (
+          <small>→ {formatMoney(entry.toAmount, toAccount.currency)}</small>
+        )}
+      </span>
+    </button>
+  );
+}
+
+export function buildLookup(accounts: Account[], categories: Category[], tags: Tag[]) {
+  return {
+    accounts: new Map(accounts.map((item) => [item.id, item])),
+    categories: new Map(categories.map((item) => [item.id, item])),
+    tags: new Map(tags.map((item) => [item.id, item])),
+  };
+}

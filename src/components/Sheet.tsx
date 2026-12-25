@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useT } from '../lib/i18n';
+import { Icon } from './Icons';
+
+export function Sheet({
+  open,
+  onClose,
+  title,
+  children,
+  full,
+  footer,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+  full?: boolean;
+  footer?: ReactNode;
+}) {
+  const t = useT();
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className="sheet-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className={`sheet ${full ? 'sheet-full' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header className="sheet-header">
+          <h2>{title}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t('common.close')}>
+            <Icon name="close" size={22} />
+          </button>
+        </header>
+        <div className="sheet-body">{children}</div>
+        {footer && <footer className="sheet-footer">{footer}</footer>}
+      </section>
+    </div>
+  );
+}
+
+export interface OptionItem {
+  value: string;
+  label: string;
+  hint?: string;
+  icon?: string;
+  color?: string;
+}
+
+export function OptionSheet({
+  open,
+  title,
+  onClose,
+  options,
+  value,
+  onSelect,
+  searchable = false,
+  placeholder,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  options: OptionItem[];
+  value?: string;
+  onSelect: (value: string) => void;
+  searchable?: boolean;
+  placeholder?: string;
+}) {
+  const t = useT();
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    if (open) setQuery('');
+  }, [open]);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((option) => `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(q));
+  }, [options, query]);
+  const resolvedPlaceholder = placeholder ?? t('common.searchPlaceholder');
+
+  return (
+    <Sheet open={open} onClose={onClose} title={title}>
+      {searchable && (
+        <div className="search-field">
+          <Icon name="search" size={18} />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={resolvedPlaceholder} aria-label={resolvedPlaceholder} />
+        </div>
+      )}
+      <div className="option-list">
+        {filtered.length === 0 && <p className="muted center">{t('common.noOptions')}</p>}
+        {filtered.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className={`option-row ${value === option.value ? 'selected' : ''}`}
+            onClick={() => {
+              onSelect(option.value);
+              onClose();
+            }}
+          >
+            {option.icon && (
+              <span className="avatar avatar-sm" style={{ background: option.color ? `${option.color}22` : 'var(--surface-2)' }}>
+                {option.icon}
+              </span>
+            )}
+            <span className="option-text">
+              <strong>{option.label}</strong>
+              {option.hint && <small>{option.hint}</small>}
+            </span>
+            {value === option.value && <Icon name="check" size={20} />}
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel,
+  cancelLabel,
+  danger = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  if (!open) return null;
+  return (
+    <div className="sheet-backdrop center-dialog" onMouseDown={(event) => event.target === event.currentTarget && onCancel()}>
+      <section className="dialog" role="alertdialog" aria-modal="true" aria-label={title}>
+        <h3>{title}</h3>
+        <p>{message}</p>
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            {cancelLabel ?? t('common.cancel')}
+          </button>
+          <button type="button" className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} onClick={onConfirm}>
+            {confirmLabel ?? t('common.confirm')}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

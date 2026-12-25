@@ -1,0 +1,584 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AppState, Budget, Settings } from '../types';
+import { createInitialState } from '../data/defaults';
+import { setLanguage } from './i18n';
+import { normalizeFlexibleDate, normalizeText, parseLocalizedNumber } from './parse';
+import {
+  buildRatesFromUsdQuotes,
+  fetchYahooQuotes,
+  mergeRates,
+  parseSparkQuotes,
+  yahooSymbolFor,
+  type SparkPayload,
+} from './rates';
+import {
+  assignImportRefs,
+  buildImportedEntry,
+  decodeStatementBytes,
+  guessStatementKind,
+  parseStatement,
+  statementImportRef,
+  type ParsedTransaction,
+} from './importers';
+import { fallbackCategoryId, guessCategoryId } from './categorize';
+import { aiConfigProblem, aiProviderReady, callAi, parseJsonFromText } from './ai';
+import { parseReceiptDraft } from './receipt';
+import {
+  accountMetrics,
+  buildAccountReviewMessages,
+  buildConsistencyMessages,
+  detectLocalIssues,
+  parseAiEvaluation,
+  parseAiIssues,
+} from './analysis';
+import { todayISO } from './date';
+import { deleteBackupFromDrive, DriveError } from './drive';
+
+function makeSettings(overrides: Partial<Settings> = {}): Settings {
+  return {
+    ...createInitialState('BRL').settings,
+    ...overrides,
+  };
+}
+
+function makeState(overrides: Partial<AppState> = {}): AppState {
+  const base = createInitialState('BRL');
+  return {
+    ...base,
+    settings: makeSettings({ language: 'pt' }),
+    accounts: [
+      { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
+      { id: 'acc2', name: 'Dólar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: '🏦' },
+    ],
+    ...overrides,
+  };
+}
+
+describe('boundary parsing', () => {
+  it('parses localized numbers and signs', () => {
+    expect(parseLocalizedNumber('1.234,56')).toBe(1234.56);
+    expect(parseLocalizedNumber('R$ 1.234,56')).toBe(1234.56);
+    expect(parseLocalizedNumber('1,234.56')).toBe(1234.56);
+    expect(parseLocalizedNumber('(123,45)')).toBe(-123.45);
+    expect(parseLocalizedNumber('123,45-')).toBe(-123.45);
+    expect(parseLocalizedNumber('-50')).toBe(-50);
+    expect(parseLocalizedNumber('+7,5')).toBe(7.5);
+    expect(parseLocalizedNumber('abc')).toBeNull();
+    expect(parseLocalizedNumber('')).toBeNull();
+    expect(parseLocalizedNumber(42)).toBe(42);
+  });
+
+  it('normalizes flexible dates', () => {
+    expect(normalizeFlexibleDate('20260310')).toBe('2026-03-10');
+    expect(normalizeFlexibleDate('20260310120000')).toBe('2026-03-10');
+    expect(normalizeFlexibleDate('2026-03-10')).toBe('2026-03-10');
+    expect(normalizeFlexibleDate('10/03/2026')).toBe('2026-03-10');
+    expect(normalizeFlexibleDate('13/03/2026')).toBe('2026-03-13');
+    expect(normalizeFlexibleDate('03/13/2026')).toBe('2026-03-13');
+    expect(normalizeFlexibleDate('03/10/2026')).toBe('2026-10-03');
+    expect(normalizeFlexibleDate('5 de março de 2026')).toBe('2026-03-05');
+    expect(normalizeFlexibleDate('05/03', 2026)).toBe('2026-03-05');
+    expect(normalizeFlexibleDate('31/02/2026')).toBeNull();
+    expect(normalizeFlexibleDate('nota 123')).toBeNull();
+  });
+
+  it('removes accents for matching', () => {
+    expect(normalizeText('  Salário  ')).toBe('salario');
+  });
+});
+
+describe('Yahoo Finance quotes', () => {
+  it('maps fiat and crypto codes to Yahoo symbols', () => {
+    expect(yahooSymbolFor('USD')).toBeNull();
+    expect(yahooSymbolFor('BRL')).toBe('USDBRL=X');
+    expect(yahooSymbolFor('EUR')).toBe('USDEUR=X');
+    expect(yahooSymbolFor('BTC')).toBe('BTC-USD');
+    expect(yahooSymbolFor('MATIC')).toBe('WMATIC-USD');
+    expect(yahooSymbolFor('UNI')).toBe('UNI7083-USD');
+  });
+
+  it('extracts positive prices and converts to USD value', () => {
+    const payload: SparkPayload = {
+      spark: {
+        result: [
+          { symbol: 'USDBRL=X', response: [{ meta: { regularMarketPrice: 5 } }] },
+          { symbol: 'BTC-USD', response: [{ meta: { regularMarketPrice: 60000 } }] },
+          { symbol: 'USDEUR=X', response: [{ meta: { regularMarketPrice: 0 } }] },
+          { symbol: 'USDJPY=X', response: [{}] },
+        ],
+      },
+    };
+    const quotes = parseSparkQuotes(payload, {
+      BRL: 'USDBRL=X',
+      BTC: 'BTC-USD',
+      EUR: 'USDEUR=X',
+      JPY: 'USDJPY=X',
+      CAD: 'USDCAD=X',
+    });
+    expect(quotes.BRL).toBeCloseTo(0.2, 10);
+    expect(quotes.BTC).toBe(60000);
+    expect(quotes.EUR).toBeUndefined();
+    expect(quotes.JPY).toBeUndefined();
+    expect(quotes.CAD).toBeUndefined();
+  });
+
+  it('builds rates relative to the main currency', () => {
+    const rates = buildRatesFromUsdQuotes({ BRL: 0.2, BTC: 60000, EUR: 1 }, 'BRL');
+    expect(rates).not.toBeNull();
+    expect(rates?.BRL).toBe(1);
+    expect(rates?.USD).toBeCloseTo(5, 10);
+    expect(rates?.EUR).toBeCloseTo(5, 10);
+    expect(rates?.BTC).toBeCloseTo(300000, 6);
+    expect(buildRatesFromUsdQuotes({ USD: 1 }, 'BRL')).toBeNull();
+    expect(buildRatesFromUsdQuotes({ BRL: 0 }, 'BRL')).toBeNull();
+  });
+
+  it('merges only valid updates and keeps the main currency at 1', () => {
+    const merged = mergeRates({ BRL: 1, USD: 5, EUR: 6 }, { USD: 5.5, EUR: 0, BTC: Number.NaN }, 'BRL');
+    expect(merged.USD).toBe(5.5);
+    expect(merged.EUR).toBe(6);
+    expect(merged.BTC).toBeUndefined();
+    expect(mergeRates({ BRL: 1, USD: 5 }, { BRL: 9 }, 'BRL').BRL).toBe(1);
+  });
+
+  it('falls back across proxies and keeps going when a chunk fails', async () => {
+    const calls: string[] = [];
+    const payload: SparkPayload = {
+      spark: {
+        result: [
+          { symbol: 'USDBRL=X', response: [{ meta: { regularMarketPrice: 5 } }] },
+          { symbol: 'BTC-USD', response: [{ meta: { regularMarketPrice: 100000 } }] },
+        ],
+      },
+    };
+    const fetcher = async (input: string): Promise<Response> => {
+      calls.push(input);
+      if (input.startsWith('https://proxy.cors.dev/')) {
+        return { ok: false, json: async () => ({}) } as unknown as Response;
+      }
+      return { ok: true, json: async () => payload } as unknown as Response;
+    };
+    const quotes = await fetchYahooQuotes(['BRL', 'BTC'], { fetcher, timeoutMs: 2000 });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain('proxy.cors.dev');
+    expect(calls[1]).toContain('allorigins.win');
+    expect(quotes.BRL).toBeCloseTo(0.2, 10);
+    expect(quotes.BTC).toBe(100000);
+  });
+
+  it('throws when every attempt fails', async () => {
+    const failing = async (): Promise<Response> => {
+      throw new Error('offline');
+    };
+    await expect(fetchYahooQuotes(['BRL'], { fetcher: failing, timeoutMs: 1000 })).rejects.toThrow('Yahoo Finance unavailable');
+  });
+});
+
+describe('statement import', () => {
+  const ofx = [
+    'OFXHEADER:100',
+    '<OFX>',
+    '<BANKMSGSRSV1><STMTTRNRS><STMTRS>',
+    '<CURDEF>BRL',
+    '<BANKACCTFROM><ACCTID>12345<ACCTTYPE>CHECKING</BANKACCTFROM>',
+    '<BANKTRANLIST>',
+    '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260305120000<TRNAMT>-123,45<FITID>ABC1<NAME>Padaria Central<MEMO>Pao</STMTTRN>',
+    '<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260310<TRNAMT>2000.00<FITID>ABC2<NAME>Salario</STMTTRN>',
+    '</BANKTRANLIST>',
+    '</STMTRS></STMTTRNRS></BANKMSGSRSV1>',
+    '</OFX>',
+  ].join('\n');
+
+  it('parses OFX statements with FITID, currency and account id', () => {
+    const parsed = parseStatement(ofx, 'extrato.ofx');
+    expect(parsed.format).toBe('ofx');
+    expect(parsed.currency).toBe('BRL');
+    expect(parsed.accountId).toBe('12345');
+    expect(parsed.guessedKind).toBe('bank');
+    expect(parsed.transactions).toHaveLength(2);
+    expect(parsed.transactions[0]).toMatchObject({ date: '2026-03-05', amount: -123.45, externalId: 'ABC1' });
+    expect(parsed.transactions[0].description).toContain('Padaria Central');
+    expect(parsed.transactions[1]).toMatchObject({ date: '2026-03-10', amount: 2000, externalId: 'ABC2', description: 'Salario' });
+    expect(parseStatement(ofx, 'fatura-cartao.ofx').guessedKind).toBe('credit');
+  });
+
+  it('detects credit card statements from file names', () => {
+    expect(guessStatementKind('Fatura_Cartao_2026.csv')).toBe('credit');
+    expect(guessStatementKind('extrato-conta.csv')).toBe('bank');
+  });
+
+  it('parses semicolon CSV with localized headers', () => {
+    const csv = [
+      '\uFEFFData;Descrição;Valor',
+      '05/03/2026;Padaria;-12,50',
+      '06/03/2026;Salário;2.000,00',
+    ].join('\r\n');
+    const parsed = parseStatement(csv, 'extrato.csv');
+    expect(parsed.format).toBe('csv');
+    expect(parsed.transactions).toHaveLength(2);
+    expect(parsed.transactions[0]).toMatchObject({ date: '2026-03-05', amount: -12.5, description: 'Padaria' });
+    expect(parsed.transactions[1]).toMatchObject({ date: '2026-03-06', amount: 2000, description: 'Salário' });
+  });
+
+  it('parses separate debit and credit columns', () => {
+    const csv = [
+      'Date,Description,Debit,Credit',
+      '2026-03-05,Supermarket,50.20,',
+      '2026-03-06,Refund,,10.00',
+    ].join('\n');
+    const parsed = parseStatement(csv, 'bank.csv');
+    expect(parsed.transactions).toHaveLength(2);
+    expect(parsed.transactions[0].amount).toBe(-50.2);
+    expect(parsed.transactions[1].amount).toBe(10);
+  });
+
+  it('flips positive amounts when a debit type column says so', () => {
+    const csv = [
+      'Data;Histórico;Valor;Tipo',
+      '05/03/2026;Compra mercado;100,00;Débito',
+      '06/03/2026;Estorno;20,00;Crédito',
+    ].join('\n');
+    const parsed = parseStatement(csv, 'fatura.csv');
+    expect(parsed.guessedKind).toBe('credit');
+    expect(parsed.transactions.map((tx) => tx.amount)).toEqual([-100, 20]);
+  });
+
+  it('falls back to positional columns without a header', () => {
+    const csv = ['05/03/2026;Padaria Central;-12,50', '06/03/2026;Salario;2000,00'].join('\n');
+    const parsed = parseStatement(csv, 'sem-cabecalho.csv');
+    expect(parsed.transactions).toHaveLength(2);
+    expect(parsed.transactions[0]).toMatchObject({ date: '2026-03-05', amount: -12.5, description: 'Padaria Central' });
+    expect(parsed.transactions[1]).toMatchObject({ date: '2026-03-06', amount: 2000, description: 'Salario' });
+  });
+
+  it('assigns stable, unique import references', () => {
+    const duplicates: ParsedTransaction[] = [
+      { date: '2026-03-05', description: 'Café', amount: -10 },
+      { date: '2026-03-05', description: 'Café', amount: -10 },
+    ];
+    const refs = assignImportRefs(duplicates);
+    expect(refs[0]).not.toBe(refs[1]);
+    expect(new Set(refs).size).toBe(2);
+    expect(statementImportRef({ date: '2026-03-05', description: 'X', amount: -1, externalId: 'FIT-9' })).toBe('ofx:FIT-9');
+    expect(assignImportRefs(duplicates).slice(0, 1)).toEqual(refs.slice(0, 1));
+  });
+
+  it('decodes UTF-8 and falls back to Windows-1252', () => {
+    const utf8 = new TextEncoder().encode('Descrição').buffer;
+    expect(decodeStatementBytes(utf8)).toBe('Descrição');
+    const latin = new Uint8Array([0x63, 0x61, 0x66, 0xe9]).buffer;
+    expect(decodeStatementBytes(latin)).toBe('café');
+  });
+
+  it('builds converted entries with guessed categories', () => {
+    const state = makeState();
+    const now = 1700000000000;
+    const expense = buildImportedEntry(
+      { date: '2026-03-05', description: 'Supermercado Extra', amount: -10, externalId: 'A1' },
+      {
+        account: state.accounts[0],
+        categories: state.categories,
+        rates: { BRL: 1, USD: 5 },
+        statementCurrency: 'USD',
+        importRef: 'ofx:A1',
+        now,
+      },
+    );
+    expect(expense.type).toBe('expense');
+    expect(expense.amount).toBe(50);
+    expect(expense.currency).toBe('BRL');
+    expect(expense.accountId).toBe('acc1');
+    expect(expense.categoryId).toBe('c-groceries');
+    expect(expense.importRef).toBe('ofx:A1');
+    expect(expense.rate).toBe(1);
+    expect(expense.receiptId).toBeUndefined();
+
+    const income = buildImportedEntry(
+      { date: '2026-03-10', description: 'Salário', amount: 2000 },
+      { account: state.accounts[0], categories: state.categories, rates: { BRL: 1 }, importRef: 'csv:x', now },
+    );
+    expect(income.type).toBe('income');
+    expect(income.categoryId).toBe('i-salary');
+    expect(income.amount).toBe(2000);
+  });
+});
+
+describe('category guessing', () => {
+  const state = makeState();
+
+  it('matches expense and income keywords', () => {
+    expect(guessCategoryId('Supermercado Extra', 'expense', state.categories)).toBe('c-groceries');
+    expect(guessCategoryId('Uber *Trip', 'expense', state.categories)).toBe('c-transport');
+    expect(guessCategoryId('Salário empresa', 'income', state.categories)).toBe('i-salary');
+    expect(guessCategoryId('Assunto aleatório xyz', 'expense', state.categories)).toBeUndefined();
+  });
+
+  it('falls back to the generic category of the same type', () => {
+    expect(fallbackCategoryId('expense', state.categories)).toBe('c-other');
+    expect(fallbackCategoryId('income', state.categories)).toBe('i-other');
+  });
+});
+
+describe('AI parsing and configuration', () => {
+  it('extracts JSON from plain, fenced and embedded answers', () => {
+    expect(parseJsonFromText('{"ok":true}')).toEqual({ ok: true });
+    expect(parseJsonFromText('```json\n{"ok":1}\n```')).toEqual({ ok: 1 });
+    expect(parseJsonFromText('Claro! {"summary":"ok"} fim')).toEqual({ summary: 'ok' });
+    expect(parseJsonFromText('sem json')).toBeNull();
+  });
+
+  it('validates provider configuration', () => {
+    setLanguage('pt');
+    expect(aiConfigProblem(makeSettings({ aiProvider: 'free' }))).toBeNull();
+    expect(aiProviderReady(makeSettings({ aiProvider: 'free' }))).toBe(true);
+    expect(aiConfigProblem(makeSettings({ aiProvider: 'own' }))).not.toBeNull();
+    expect(
+      aiConfigProblem(makeSettings({ aiProvider: 'own', aiOwnBaseUrl: 'https://api.openai.com/v1', aiOwnModel: 'gpt-4o-mini' })),
+    ).toBeNull();
+    expect(aiConfigProblem(makeSettings({ aiProvider: 'gemini' }))).not.toBeNull();
+    expect(
+      aiConfigProblem(makeSettings({ aiProvider: 'gemini', aiGeminiApiKey: 'key', aiGeminiModel: 'gemini-2.0-flash' })),
+    ).toBeNull();
+  });
+
+  it('parses receipt drafts with localized numbers and defaults', () => {
+    const draft = parseReceiptDraft(
+      '```json\n{"merchant":"Mercado Central","date":"05/03/2026","total":"R$ 1.234,56","currency":"brl","items":[{"description":"Arroz","total":"10,50"},"Feijão"],"notes":"Cartão"}\n```',
+      'BRL',
+    );
+    expect(draft).not.toBeNull();
+    expect(draft?.merchant).toBe('Mercado Central');
+    expect(draft?.date).toBe('2026-03-05');
+    expect(draft?.total).toBe(1234.56);
+    expect(draft?.currency).toBe('BRL');
+    expect(draft?.items).toEqual([
+      { description: 'Arroz', total: 10.5 },
+      { description: 'Feijão' },
+    ]);
+    expect(draft?.notes).toBe('Cartão');
+
+    const minimal = parseReceiptDraft('{"merchant":"Loja","total":null}', 'EUR');
+    expect(minimal?.total).toBeNull();
+    expect(minimal?.currency).toBe('EUR');
+    expect(minimal?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(parseReceiptDraft('não é json', 'BRL')).toBeNull();
+  });
+
+  it('falls back across free text providers and sends photos to vision models', async () => {
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetcher = async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
+      const url = String(input);
+      calls.push({ url, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> });
+      if (url.includes('api.llm7.io')) {
+        return { ok: false, status: 429, text: async () => 'rate limit' } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: '{"summary":"ok","issues":[]}' } }] }),
+      } as unknown as Response;
+    };
+    const settings = makeSettings({ aiProvider: 'free' });
+    const text = await callAi(settings, [{ role: 'user', text: 'Analise' }], { fetcher: fetcher as typeof fetch, timeoutMs: 5000 });
+    expect(text).toBe('{"summary":"ok","issues":[]}');
+    expect(calls[0]?.url).toContain('api.llm7.io');
+    expect(calls[1]?.url).toContain('oai.aihorde.net');
+
+    calls.length = 0;
+    const vision = await callAi(
+      settings,
+      [{ role: 'user', text: 'Leia', images: ['data:image/png;base64,AAAA'] }],
+      { fetcher: fetcher as typeof fetch, timeoutMs: 5000 },
+    );
+    expect(vision).toBe('{"summary":"ok","issues":[]}');
+    expect(calls[0]?.url).toContain('oai.aihorde.net');
+    expect(JSON.stringify(calls[0]?.body)).toContain('image_url');
+
+    const failing = async (): Promise<Response> => {
+      throw new Error('offline');
+    };
+    await expect(
+      callAi(settings, [{ role: 'user', text: 'oi' }], { fetcher: failing as typeof fetch, timeoutMs: 5000 }),
+    ).rejects.toMatchObject({ code: 'free' });
+  });
+});
+
+describe('inconsistency detection and account evaluation', () => {
+  const month = todayISO().slice(0, 7);
+  const today = todayISO();
+
+  it('finds duplicates, invalid links, uncategorized entries, negative balances and exceeded budgets without flagging planned future entries', () => {
+    setLanguage('pt');
+    const state = makeState({
+      accounts: [
+        { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 100, color: '#000', icon: '💵' },
+        { id: 'acc-credit', name: 'Cartão', type: 'credit', currency: 'BRL', initialBalance: -50, color: '#000', icon: '💳' },
+        { id: 'acc-neg', name: 'Conta', type: 'checking', currency: 'BRL', initialBalance: -10, color: '#000', icon: '🏦' },
+      ],
+      entries: [
+        { id: 'e1', type: 'expense', amount: 20, currency: 'BRL', accountId: 'acc1', date: today, description: 'Café', tags: [], rate: 1, createdAt: 1, updatedAt: 1, categoryId: 'c-food' },
+        { id: 'e2', type: 'expense', amount: 20, currency: 'BRL', accountId: 'acc1', date: today, description: 'Café', tags: [], rate: 1, createdAt: 2, updatedAt: 2, categoryId: 'c-food' },
+        { id: 'e3', type: 'expense', amount: 30, currency: 'BRL', accountId: 'missing', date: today, description: 'Sem conta', tags: [], rate: 0, createdAt: 3, updatedAt: 3, categoryId: 'c-food', receiptId: 'missing-receipt' },
+        { id: 'e4', type: 'expense', amount: 60, currency: 'BRL', accountId: 'acc1', date: today, description: 'Mercado', tags: [], rate: 1, createdAt: 4, updatedAt: 4, receiptId: 'r1' },
+        { id: 'e5', type: 'expense', amount: 15, currency: 'BRL', accountId: 'acc1', date: today, description: 'Sem categoria', tags: [], rate: 1, createdAt: 5, updatedAt: 5 },
+        { id: 'e6', type: 'income', amount: 50, currency: 'BRL', accountId: 'acc1', date: '2999-01-01', description: 'Futuro', tags: [], rate: 1, createdAt: 6, updatedAt: 6, categoryId: 'i-other' },
+      ],
+      receipts: [
+        {
+          id: 'r1',
+          image: 'data:image/jpeg;base64,abc',
+          merchant: 'Mercado',
+          date: today,
+          total: 50,
+          currency: 'BRL',
+          items: [],
+          createdAt: 1,
+          updatedAt: 1,
+          source: 'manual',
+        },
+      ],
+      budgets: [
+        { id: 'b1', categoryId: 'c-food', amount: 10, startMonth: month, endMonth: null, createdAt: 1 },
+      ] satisfies Budget[],
+    });
+    const issues = detectLocalIssues(state);
+    const ids = issues.map((issue) => issue.id);
+    expect(ids).toContain('local-dup-e1');
+    expect(ids).toContain('local-account-e3');
+    expect(ids).toContain('local-rate-e3');
+    expect(ids).toContain('local-receipt-e3');
+    expect(ids).toContain('local-receipt-total-e4');
+    expect(ids).toContain('local-uncategorized');
+    expect(ids).not.toContain('local-future');
+    expect(ids).toContain('local-credit-acc-credit');
+    expect(ids).toContain('local-negative-acc-neg');
+    expect(ids).toContain('local-budget-b1');
+    expect(issues.every((issue) => issue.source === 'local')).toBe(true);
+  });
+
+  it('reports no duplicates for transfers and handles clean states', () => {
+    const clean = makeState({
+      accounts: [{ id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' }],
+      entries: [],
+    });
+    expect(detectLocalIssues(clean)).toEqual([]);
+  });
+
+  it('parses AI issues with severity mapping and source', () => {
+    const parsed = parseAiIssues(
+      'Aqui está:\n```json\n{"summary":"Dois pontos","issues":[{"title":"Duplicado","detail":"Café repetido","severity":"high","suggestion":"Apague um"},{"title":"Nota","detail":"Detalhe","severity":"low"},{"title":"Outro","detail":"Detalhe"}]}\n```',
+    );
+    expect(parsed).not.toBeNull();
+    expect(parsed?.summary).toBe('Dois pontos');
+    expect(parsed?.issues.map((issue) => issue.severity)).toEqual(['error', 'info', 'warning']);
+    expect(parsed?.issues.every((issue) => issue.source === 'ai')).toBe(true);
+    expect(parsed?.issues[0].suggestion).toBe('Apague um');
+    expect(parseAiIssues('texto qualquer')).toBeNull();
+    expect(parseAiIssues('{"summary":"Nada encontrado","issues":[]}')).toEqual({ summary: 'Nada encontrado', issues: [] });
+  });
+
+  it('parses AI evaluations and clamps the score', () => {
+    const parsed = parseAiEvaluation(
+      '{"summary":"Boa saúde","score":"150","strengths":["Reserva"],"risks":["Cartão"],"recommendations":["Pague a fatura"]}',
+    );
+    expect(parsed).not.toBeNull();
+    expect(parsed?.score).toBe(100);
+    expect(parsed?.strengths).toEqual(['Reserva']);
+    expect(parsed?.risks).toEqual(['Cartão']);
+    expect(parsed?.recommendations).toEqual(['Pague a fatura']);
+    expect(parseAiEvaluation('{"summary":"","score":"abc","strengths":[],"risks":[],"recommendations":[]}')).toBeNull();
+    expect(parseAiEvaluation('{"summary":"Ok","score":-20}')?.score).toBe(0);
+    expect(parseAiEvaluation('{"foo":"bar"}')).toBeNull();
+    expect(parseAiEvaluation('sem json')).toBeNull();
+  });
+
+  it('summarizes account metrics for the last three months', () => {
+    setLanguage('pt');
+    const state = makeState({
+      accounts: [{ id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '💵' }],
+      settings: makeSettings({ language: 'pt', mainCurrency: 'BRL', rates: { BRL: 1 } }),
+      entries: [
+        { id: 'i1', type: 'income', amount: 3000, currency: 'BRL', accountId: 'acc1', date: `${month}-01`, description: 'Salário', tags: [], rate: 1, createdAt: 1, updatedAt: 1, categoryId: 'i-salary' },
+        { id: 'x1', type: 'expense', amount: 500, currency: 'BRL', accountId: 'acc1', date: `${month}-02`, description: 'Mercado', tags: [], rate: 1, createdAt: 2, updatedAt: 2, categoryId: 'c-groceries' },
+      ],
+      budgets: [{ id: 'b1', categoryId: 'c-groceries', amount: 400, startMonth: month, endMonth: null, createdAt: 1 }],
+    });
+    const metrics = accountMetrics(state);
+    expect(metrics.accounts).toHaveLength(1);
+    expect(metrics.accounts[0].balance).toBe(3500);
+    expect(metrics.accounts[0].entryCount).toBe(2);
+    expect(metrics.totalBalanceMain).toBe(3500);
+    expect(metrics.savingsRate).toBeCloseTo(((3000 - 500) / 3000) * 100, 6);
+    expect(metrics.topCategories[0].amount).toBe(500);
+    expect(metrics.budgetCount).toBe(1);
+    expect(metrics.budgetOverCount).toBe(1);
+
+    const consistency = buildConsistencyMessages(state, []);
+    expect(consistency).toHaveLength(2);
+    expect(consistency[0].role).toBe('system');
+    expect(consistency[1].text).toContain('Carteira');
+    const review = buildAccountReviewMessages(state, metrics);
+    expect(review[0].text).toContain('JSON');
+    expect(review[1].text).toContain('Carteira');
+  });
+});
+
+describe('Google Drive backup deletion', () => {
+  it('finds and deletes the backup file with the auth token', async () => {
+    const calls: Array<{ url: string; method: string; auth: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        calls.push({ url, method: init?.method ?? 'GET', auth: headers.Authorization ?? '' });
+        if (init?.method === 'DELETE') return new Response(null, { status: 204 });
+        return new Response(JSON.stringify({ files: [{ id: 'file-123' }] }), { status: 200 });
+      }),
+    );
+    try {
+      await expect(deleteBackupFromDrive('token-abc')).resolves.toBe(true);
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.url).toContain('/drive/v3/files?');
+      expect(calls[0]?.method).toBe('GET');
+      expect(calls[0]?.auth).toBe('Bearer token-abc');
+      expect(calls[1]?.url).toContain('/drive/v3/files/file-123');
+      expect(calls[1]?.method).toBe('DELETE');
+      expect(calls[1]?.auth).toBe('Bearer token-abc');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('reports a missing backup without issuing a delete', async () => {
+    const methods: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        methods.push(init?.method ?? 'GET');
+        return new Response(JSON.stringify({ files: [] }), { status: 200 });
+      }),
+    );
+    try {
+      await expect(deleteBackupFromDrive('token-abc')).resolves.toBe(false);
+      expect(methods).toEqual(['GET']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('surfaces API failures as DriveError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'DELETE') return new Response(JSON.stringify({ error: { message: 'Forbidden' } }), { status: 403 });
+        return new Response(JSON.stringify({ files: [{ id: 'file-123' }] }), { status: 200 });
+      }),
+    );
+    try {
+      await expect(deleteBackupFromDrive('token-abc')).rejects.toBeInstanceOf(DriveError);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

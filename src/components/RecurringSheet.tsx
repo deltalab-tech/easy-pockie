@@ -1,0 +1,180 @@
+import { useEffect, useState } from 'react';
+import type { Recurring, RepeatFrequency } from '../types';
+import { useStore } from '../store';
+import { currencyInfo, roundAmount } from '../lib/currencies';
+import { FREQUENCIES, frequencyLabel, recurringFrequencyLabel } from '../lib/recurring';
+import { parseAmountInput } from '../lib/math';
+import { useT } from '../lib/i18n';
+import { Icon } from './Icons';
+import { ConfirmDialog, Sheet } from './Sheet';
+
+export function RecurringSheet({
+  open,
+  onClose,
+  rec,
+  notify,
+}: {
+  open: boolean;
+  onClose: () => void;
+  rec: Recurring | null;
+  notify: (message: string) => void;
+}) {
+  const { saveRecurring, deleteRecurring, state } = useStore();
+  const t = useT();
+  const [description, setDescription] = useState('');
+  const [amountText, setAmountText] = useState('');
+  const [frequency, setFrequency] = useState<RepeatFrequency>('monthly');
+  const [interval, setInterval] = useState(1);
+  const [nextDate, setNextDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [active, setActive] = useState(true);
+  const [error, setError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    if (!open || !rec) return;
+    setDescription(rec.description);
+    setAmountText(String(rec.amount).replace('.', ','));
+    setFrequency(rec.frequency);
+    setInterval(rec.interval);
+    setNextDate(rec.nextDate);
+    setEndDate(rec.endDate ?? '');
+    setActive(rec.active);
+    setError('');
+    setConfirmDelete(false);
+  }, [open, rec]);
+
+  if (!rec) return null;
+
+  const account = state.accounts.find((item) => item.id === rec.accountId);
+  const currency = account?.currency ?? rec.currency;
+
+  const handleSave = () => {
+    const amount = parseAmountInput(amountText);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setError(t('recurring.amountError'));
+      return;
+    }
+    if (!nextDate) {
+      setError(t('recurring.nextDateError'));
+      return;
+    }
+    if (endDate && endDate < nextDate) {
+      setError(t('recurring.endDateError'));
+      return;
+    }
+    if (!description.trim()) {
+      setError(t('recurring.descError'));
+      return;
+    }
+    saveRecurring({
+      ...rec,
+      description: description.trim(),
+      amount: roundAmount(amount, currency),
+      frequency,
+      interval: Math.max(1, Math.min(999, Math.floor(interval) || 1)),
+      nextDate,
+      endDate: endDate || null,
+      active,
+    });
+    notify(t('recurring.updated'));
+    onClose();
+  };
+
+  const handleDelete = () => {
+    deleteRecurring(rec.id);
+    setConfirmDelete(false);
+    notify(t('recurring.deleted'));
+    onClose();
+  };
+
+  return (
+    <>
+      <Sheet open={open} onClose={onClose} title={t('recurring.editTitle')}>
+        <div className="form-stack">
+          <p className="hint-banner">
+            <Icon name="repeat" size={16} /> {recurringFrequencyLabel({ frequency, interval })} · {account?.name ?? t('planning.accountFallback')} · {currencyInfo(currency).code}
+          </p>
+          <label className="labeled-input">
+            <span>{t('recurring.description')}</span>
+            <input className="text-input" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={80} />
+          </label>
+          <label className="labeled-input">
+            <span>{t('recurring.amount', { currency: currencyInfo(currency).code })}</span>
+            <input className="text-input" inputMode="decimal" value={amountText} onChange={(event) => setAmountText(event.target.value)} />
+          </label>
+          <div className="form-row">
+            <label className="labeled-input">
+              <span>{t('recurring.frequency')}</span>
+              <select className="text-input" value={frequency} onChange={(event) => setFrequency(event.target.value as RepeatFrequency)}>
+                {FREQUENCIES.map((key) => (
+                  <option key={key} value={key}>
+                    {frequencyLabel(key)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="labeled-input">
+              <span>{t('recurring.every')}</span>
+              <input
+                className="text-input"
+                type="number"
+                min={1}
+                max={999}
+                value={interval}
+                onChange={(event) => setInterval(Math.max(1, Math.min(999, Number(event.target.value) || 1)))}
+              />
+            </label>
+          </div>
+          <div className="form-row">
+            <label className="labeled-input">
+              <span>{t('recurring.nextOccurrence')}</span>
+              <input type="date" className="text-input" value={nextDate} onChange={(event) => setNextDate(event.target.value)} />
+            </label>
+            <label className="labeled-input">
+              <span>{t('recurring.endsOn')}</span>
+              <input type="date" className="text-input" value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+            </label>
+          </div>
+          {endDate && (
+            <button type="button" className="link-btn align-left" onClick={() => setEndDate('')}>
+              {t('recurring.removeEnd')}
+            </button>
+          )}
+          <label className="toggle-row">
+            <span>
+              <strong>{t('recurring.active')}</strong>
+              <small>{t('recurring.activeHint')}</small>
+            </span>
+            <input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} />
+          </label>
+
+          {error && (
+            <p className="form-error" role="alert">
+              <Icon name="warning" size={16} /> {error}
+            </p>
+          )}
+
+          <div className="form-actions">
+            <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
+              <Icon name="trash" size={18} /> {t('common.delete')}
+            </button>
+            <button type="button" className="btn btn-primary btn-grow" onClick={handleSave}>
+              <Icon name="check" size={18} /> {t('common.save')}
+            </button>
+          </div>
+        </div>
+      </Sheet>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title={t('recurring.deleteTitle')}
+        message={t('recurring.deleteMessage')}
+        confirmLabel={t('common.delete')}
+        danger
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDelete(false)}
+      />
+    </>
+  );
+}
