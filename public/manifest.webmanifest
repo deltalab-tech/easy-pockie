@@ -1,8 +1,8 @@
 {
-  "name": "Easy Pockie — Controle financeiro pessoal",
+  "name": "Easy Pockie — Personal finance",
   "short_name": "Easy Pockie",
-  "description": "Lançamentos passados e futuros, calendário, fluxo de caixa, contas, orçamentos, criptomoedas, recibos, extratos e IA em português, inglês e espanhol. Funciona offline.",
-  "lang": "pt-BR",
+  "description": "Past and future entries, calendar, cash flow, accounts, budgets, cryptocurrencies, receipts, statements and AI in English, Portuguese and Spanish. Works offline.",
+  "lang": "en",
   "dir": "ltr",
   "start_url": "./",
   "scope": "./",

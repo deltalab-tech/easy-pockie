@@ -12,16 +12,16 @@ const LOCALES: Record<Language, string> = { pt: 'pt-BR', en: 'en-US', es: 'es-ES
 const MESSAGES: Record<Language, Record<MessageKey, string>> = { pt, en, es };
 
 export const LANGUAGE_OPTIONS: Array<{ value: Language; label: string }> = [
-  { value: 'pt', label: 'Português' },
   { value: 'en', label: 'English' },
+  { value: 'pt', label: 'Português' },
   { value: 'es', label: 'Español' },
 ];
 
-let currentLanguage: Language = 'pt';
+let currentLanguage: Language = 'en';
 const listeners = new Set<() => void>();
 
 export function normalizeLanguage(value: unknown): Language {
-  return value === 'en' || value === 'es' || value === 'pt' ? value : 'pt';
+  return value === 'en' || value === 'es' || value === 'pt' ? value : 'en';
 }
 
 export function getLanguage(): Language {
@@ -53,17 +53,17 @@ export function detectBrowserLanguage(): Language {
   try {
     const nav = typeof navigator !== 'undefined' ? navigator.language || '' : '';
     const lower = nav.toLowerCase();
+    if (lower.startsWith('pt')) return 'pt';
     if (lower.startsWith('es')) return 'es';
-    if (lower.startsWith('en')) return 'en';
-    return 'pt';
+    return 'en';
   } catch {
-    return 'pt';
+    return 'en';
   }
 }
 
 export function translate(lang: Language, key: MessageKey, vars?: Record<string, string | number>): string {
   const table = MESSAGES[normalizeLanguage(lang)];
-  const template = table[key] ?? pt[key] ?? key;
+  const template = table[key] ?? en[key] ?? key;
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (match, name: string) => (name in vars ? String(vars[name]) : match));
 }

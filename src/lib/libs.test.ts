@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { evaluateExpression, formatExpressionNumber, parseAmountInput, pressKey } from './math';
 import { addDays, addMonthsClamped, addMonthsToKey, monthOf, todayISO, toISO } from './date';
 import { budgetSpent, budgetStatuses, categoryBreakdown, entryMainAmount, isBudgetActiveInMonth, leftToSpend, monthTotals } from './budgets';
@@ -6,7 +6,7 @@ import { advanceOccurrence, anchorDayOf, applyDueRecurring, dueDatesFor, frequen
 import { buildCashflow } from './cashflow';
 import { accountBalance, entriesToCsv, totalBalanceMain, transferConversion } from './stats';
 import { CURRENCIES, currencyName, defaultRatesFor, formatMoney, isCrypto, roundAmount, setBitcoinInSats } from './currencies';
-import { setLanguage, translate } from './i18n';
+import { detectBrowserLanguage, normalizeLanguage, setLanguage, translate, type Language } from './i18n';
 import { createInitialState, localizeState, sampleState } from '../data/defaults';
 import type { Account, AppState, Budget, Entry, Recurring, Settings } from '../types';
 
@@ -417,7 +417,7 @@ describe('stats and account balances', () => {
     const state = makeState({ accounts, entries, settings: makeSettings(), tags: [{ id: 't1', name: 'Família', color: '#000' }] });
     state.entries[0].tags = ['t1'];
     state.entries[0].description = 'Salário "extra"; bônus';
-    const csv = entriesToCsv(state);
+    const csv = entriesToCsv(state, 'pt');
     expect(csv.startsWith('\uFEFFData;Tipo;')).toBe(true);
     expect(csv).toContain('01/03/2026;Receita;;"Salário ""extra""; bônus";Carteira;;1000,00;BRL;1000,00;Família;');
     expect(csv).toContain('03/03/2026;Transferencia;;Teste;Carteira;Dólar;300,00;BRL;300,00;;');
@@ -446,6 +446,24 @@ describe('i18n and localized helpers', () => {
     expect(translate('es', 'nav.dashboard')).toBe('Resumen');
     expect(translate('en', 'dashboard.spentOf', { spent: 'R$ 10', total: 'R$ 20' })).toBe('R$ 10 spent of R$ 20');
     expect(translate('es', 'dashboard.spentOf', { spent: 'R$ 10', total: 'R$ 20' })).toBe('R$ 10 gastados de R$ 20');
+    expect(translate('fr' as Language, 'nav.dashboard')).toBe('Overview');
+    expect(normalizeLanguage('fr')).toBe('en');
+    expect(normalizeLanguage(undefined)).toBe('en');
+  });
+
+  it('detects Portuguese and Spanish browsers and falls back to English', () => {
+    try {
+      vi.stubGlobal('navigator', { language: 'pt-BR' });
+      expect(detectBrowserLanguage()).toBe('pt');
+      vi.stubGlobal('navigator', { language: 'es-MX' });
+      expect(detectBrowserLanguage()).toBe('es');
+      vi.stubGlobal('navigator', { language: 'en-GB' });
+      expect(detectBrowserLanguage()).toBe('en');
+      vi.stubGlobal('navigator', { language: 'fr-FR' });
+      expect(detectBrowserLanguage()).toBe('en');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('localizes default names and sample descriptions while keeping custom names', () => {

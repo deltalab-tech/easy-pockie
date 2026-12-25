@@ -224,6 +224,7 @@ describe('language options and about text', () => {
     expect(LANGUAGE_OPTIONS.find((option) => option.value === 'pt')?.label).toBe('Português');
     expect(LANGUAGE_OPTIONS.find((option) => option.value === 'en')?.label).toBe('English');
     expect(LANGUAGE_OPTIONS.find((option) => option.value === 'es')?.label).toBe('Español');
+    expect(LANGUAGE_OPTIONS[0]?.value).toBe('en');
   });
 
   it('describes Easy Pockie as a free personal finance app', () => {

@@ -462,7 +462,7 @@ export const en: Record<MessageKey, string> = {
   'more.about': 'About',
   'more.aboutText': '{brand} is a personal finance app: organize expenses, income, accounts, budgets, recurring entries and charts simply and quickly.',
   'more.aboutFree': 'A free app with every feature unlocked and no usage limits.',
-  'more.aboutPwa': 'Works as a PWA: add it to your phone home screen and use it offline. Version 1.0.0.',
+  'more.aboutPwa': 'Works as a PWA: add it to your phone home screen and use it offline. Version 1.0.1.',
   'more.changeMainTitle': 'Change main currency?',
   'more.changeMainMessage': 'Entry, budget and exchange-rate amounts will be converted from {from} to {to} at the current rate (1 {to} = {rate} {from}). Accounts keep their own currencies.',
   'more.changeMainConfirm': 'Convert amounts',

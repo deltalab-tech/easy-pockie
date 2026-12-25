@@ -460,7 +460,7 @@ export const pt = {
   'more.about': 'Sobre',
   'more.aboutText': '{brand} é uma aplicação de controle financeiro pessoal: organize despesas, receitas, contas, orçamentos, recorrências e gráficos de forma simples e rápida.',
   'more.aboutFree': 'Aplicação gratuita, com todas as funcionalidades liberadas e sem limites de uso.',
-  'more.aboutPwa': 'Funciona como PWA: você pode adicionar à tela de início do celular e usar offline. Versão 1.0.0.',
+  'more.aboutPwa': 'Funciona como PWA: você pode adicionar à tela de início do celular e usar offline. Versão 1.0.1.',
   'more.changeMainTitle': 'Alterar moeda principal?',
   'more.changeMainMessage': 'Os valores de lançamentos, orçamentos e câmbio serão convertidos de {from} para {to} pela taxa atual (1 {to} = {rate} {from}). As contas mantêm suas moedas.',
   'more.changeMainConfirm': 'Converter valores',
