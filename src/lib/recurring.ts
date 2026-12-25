@@ -1,5 +1,6 @@
 import type { AppState, Entry, Recurring, RepeatFrequency } from '../types';
 import { addDays, addMonthsClamped, parseISO } from './date';
+import { convertCurrency, feeOf, hasOperationFields, rateOrOne, transferAmounts } from './exchange';
 import { tr, type MessageKey } from './i18n';
 
 export const FREQUENCIES: RepeatFrequency[] = ['daily', 'weekly', 'monthly', 'yearly'];
@@ -63,37 +64,74 @@ export function recurringFrequencyLabel(rec: Pick<Recurring, 'frequency' | 'inte
   return tr(EVERY_KEYS[rec.frequency], { n: step });
 }
 
-function createEntryFromRecurring(rec: Recurring, date: string, state: AppState, now: number): Entry {
-  const { rates } = state.settings;
-  const rate = rates[rec.currency] ?? 1;
-  let toAmount: number | undefined;
-  let currency = rec.currency;
-  if (rec.type === 'transfer' && rec.toAccountId) {
-    const fromAccount = state.accounts.find((account) => account.id === rec.accountId);
-    const toAccount = state.accounts.find((account) => account.id === rec.toAccountId);
-    const fromCurrency = fromAccount?.currency ?? rec.currency;
-    const toCurrency = toAccount?.currency ?? rec.currency;
-    currency = fromCurrency;
-    const fromRate = rates[fromCurrency] ?? 1;
-    const toRate = rates[toCurrency] ?? 1;
-    toAmount = Math.round(((rec.amount * fromRate) / toRate + Number.EPSILON) * 100) / 100;
+export function createEntryFromRecurring(rec: Recurring, date: string, state: AppState, now: number): Entry {
+  const { rates, ratesSource } = state.settings;
+  const fromAccount = state.accounts.find((account) => account.id === rec.accountId);
+  const toAccount = rec.toAccountId ? state.accounts.find((account) => account.id === rec.toAccountId) : undefined;
+  if (!hasOperationFields(rec)) {
+    const rate = rates[rec.currency] ?? 1;
+    let toAmount: number | undefined;
+    let currency = rec.currency;
+    if (rec.type === 'transfer' && rec.toAccountId) {
+      const fromCurrency = fromAccount?.currency ?? rec.currency;
+      const toCurrency = toAccount?.currency ?? rec.currency;
+      currency = fromCurrency;
+      const fromRate = rates[fromCurrency] ?? 1;
+      const toRate = rates[toCurrency] ?? 1;
+      toAmount = Math.round(((rec.amount * fromRate) / toRate + Number.EPSILON) * 100) / 100;
+    }
+    const entry: Entry = {
+      id: `rec-${rec.id}-${date}-${Math.random().toString(36).slice(2, 7)}`,
+      type: rec.type,
+      amount: rec.amount,
+      currency,
+      accountId: rec.accountId,
+      date,
+      description: rec.description,
+      tags: [...rec.tags],
+      rate: currency === rec.currency ? rate : rates[currency] ?? 1,
+      recurringId: rec.id,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (rec.toAccountId) entry.toAccountId = rec.toAccountId;
+    if (toAmount !== undefined) entry.toAmount = toAmount;
+    if (rec.categoryId && rec.type !== 'transfer') entry.categoryId = rec.categoryId;
+    return entry;
   }
+  const opCurrency = rec.opCurrency as string;
+  const opAmount = rec.opAmount as number;
+  const fromCurrency = fromAccount?.currency ?? rec.currency;
+  const fee = rec.type === 'transfer' ? feeOf(rec) : 0;
   const entry: Entry = {
     id: `rec-${rec.id}-${date}-${Math.random().toString(36).slice(2, 7)}`,
     type: rec.type,
-    amount: rec.amount,
-    currency,
+    amount: convertCurrency(opAmount, opCurrency, fromCurrency, rates),
+    currency: fromCurrency,
     accountId: rec.accountId,
     date,
     description: rec.description,
     tags: [...rec.tags],
-    rate: currency === rec.currency ? rate : rates[currency] ?? 1,
+    rate: rateOrOne(rates, fromCurrency),
+    opCurrency,
+    opAmount,
+    rateDate: date,
+    rateSource: ratesSource || 'Saved rates',
     recurringId: rec.id,
     createdAt: now,
     updatedAt: now,
   };
-  if (rec.toAccountId) entry.toAccountId = rec.toAccountId;
-  if (toAmount !== undefined) entry.toAmount = toAmount;
+  if (rec.type === 'transfer' && rec.toAccountId) {
+    const toAccountCurrency = toAccount?.currency ?? fromCurrency;
+    const toCurrency = rec.toCurrency || toAccountCurrency;
+    const amounts = transferAmounts({ opAmount, opCurrency, fee, fromCurrency, toCurrency, toAccountCurrency, rates });
+    entry.amount = amounts.debit;
+    entry.toAccountId = rec.toAccountId;
+    entry.toAmount = amounts.credit;
+    entry.toCurrency = toCurrency;
+    entry.toOpAmount = amounts.toOpAmount;
+    if (fee > 0) entry.fee = fee;
+  }
   if (rec.categoryId && rec.type !== 'transfer') entry.categoryId = rec.categoryId;
   return entry;
 }

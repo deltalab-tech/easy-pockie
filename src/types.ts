@@ -55,6 +55,13 @@ export interface Entry {
   tags: string[];
   location?: string;
   rate: number;
+  opCurrency?: string;
+  opAmount?: number;
+  fee?: number;
+  toCurrency?: string;
+  toOpAmount?: number;
+  rateDate?: string;
+  rateSource?: string;
   recurringId?: string;
   receiptId?: string;
   importRef?: string;
@@ -77,6 +84,11 @@ export interface Recurring {
   type: EntryType;
   amount: number;
   currency: string;
+  opCurrency?: string;
+  opAmount?: number;
+  fee?: number;
+  toCurrency?: string;
+  toOpAmount?: number;
   accountId: string;
   toAccountId?: string;
   categoryId?: string;

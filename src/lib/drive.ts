@@ -15,6 +15,66 @@ export interface DriveToken {
   expiresAt: number;
 }
 
+export interface StoredDriveSession {
+  accessToken: string;
+  expiresAt: number;
+  email: string | null;
+  savedAt: number;
+}
+
+export interface DriveStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export interface DriveTokenOptions {
+  silent?: boolean;
+  timeoutMs?: number;
+}
+
+export const DRIVE_SESSION_PREFIX = 'financas.easy-pockie.drive.';
+
+export function driveSessionKey(userId: string): string {
+  return `${DRIVE_SESSION_PREFIX}${userId}`;
+}
+
+export function loadDriveSession(storage: DriveStorage, userId: string): StoredDriveSession | null {
+  if (!userId) return null;
+  try {
+    const raw = storage.getItem(driveSessionKey(userId));
+    if (!raw) return null;
+    const data = JSON.parse(raw) as Partial<StoredDriveSession> | null;
+    if (!data || typeof data !== 'object') return null;
+    const savedAt = typeof data.savedAt === 'number' && Number.isFinite(data.savedAt) && data.savedAt > 0 ? data.savedAt : 0;
+    if (!savedAt) return null;
+    const accessToken = typeof data.accessToken === 'string' ? data.accessToken : '';
+    const expiresAt = typeof data.expiresAt === 'number' && Number.isFinite(data.expiresAt) && data.expiresAt > 0 ? data.expiresAt : 0;
+    const email = typeof data.email === 'string' && data.email ? data.email : null;
+    return { accessToken, expiresAt, email, savedAt };
+  } catch {
+    return null;
+  }
+}
+
+export function saveDriveSession(storage: DriveStorage, userId: string, session: Omit<StoredDriveSession, 'savedAt'>): void {
+  if (!userId) return;
+  try {
+    storage.setItem(driveSessionKey(userId), JSON.stringify({ ...session, savedAt: Date.now() }));
+  } catch {
+    return;
+  }
+}
+
+export function clearStoredDriveSession(storage: DriveStorage, userId: string): void {
+  if (!userId) return;
+  try {
+    storage.removeItem(driveSessionKey(userId));
+  } catch {
+    return;
+  }
+}
+
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const DRIVE_SCOPE = 'openid email https://www.googleapis.com/auth/drive.appdata';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
@@ -90,15 +150,18 @@ export function loadGoogleIdentityScript(): Promise<void> {
   return gisPromise;
 }
 
-export async function requestDriveToken(clientId: string): Promise<DriveToken> {
+export async function requestDriveToken(clientId: string, options: DriveTokenOptions = {}): Promise<DriveToken> {
   await loadGoogleIdentityScript();
   const oauth2 = window.google?.accounts?.oauth2;
   if (!oauth2) throw new DriveError('script', 'Google Identity Services unavailable');
+  const silent = Boolean(options.silent);
   return new Promise<DriveToken>((resolve, reject) => {
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (callback: () => void) => {
       if (settled) return;
       settled = true;
+      if (timer !== undefined) clearTimeout(timer);
       callback();
     };
     const client = oauth2.initTokenClient({
@@ -124,8 +187,12 @@ export async function requestDriveToken(clientId: string): Promise<DriveToken> {
         finish(() => reject(new DriveError(code, error?.message || type)));
       },
     });
+    const timeoutMs = options.timeoutMs ?? (silent ? 20000 : 180000);
+    timer = setTimeout(() => {
+      finish(() => reject(new DriveError('auth', 'Authorization timed out')));
+    }, timeoutMs);
     try {
-      client.requestAccessToken({ prompt: 'consent' });
+      client.requestAccessToken(silent ? { prompt: '' } : { prompt: 'consent' });
     } catch (error) {
       finish(() => reject(new DriveError('auth', error instanceof Error ? error.message : String(error))));
     }

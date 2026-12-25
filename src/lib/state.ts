@@ -71,6 +71,50 @@ export function sanitizeSettings(raw: unknown): Settings {
   };
 }
 
+const CURRENCY_CODE_RE = /^[A-Z0-9]{3,5}$/;
+
+function positiveFinite(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+function sanitizeOperationFields(target: { opCurrency?: string; opAmount?: number; fee?: number; toCurrency?: string; toOpAmount?: number }, record: Record<string, unknown>): void {
+  const opCurrency = typeof record.opCurrency === 'string' && CURRENCY_CODE_RE.test(record.opCurrency) ? record.opCurrency : undefined;
+  const opAmount = positiveFinite(record.opAmount);
+  const fee = positiveFinite(record.fee);
+  const toCurrency = typeof record.toCurrency === 'string' && CURRENCY_CODE_RE.test(record.toCurrency) ? record.toCurrency : undefined;
+  const toOpAmount = positiveFinite(record.toOpAmount);
+  if (opCurrency) target.opCurrency = opCurrency;
+  else delete target.opCurrency;
+  if (opAmount !== undefined) target.opAmount = opAmount;
+  else delete target.opAmount;
+  if (fee !== undefined) target.fee = fee;
+  else delete target.fee;
+  if (toCurrency) target.toCurrency = toCurrency;
+  else delete target.toCurrency;
+  if (toOpAmount !== undefined) target.toOpAmount = toOpAmount;
+  else delete target.toOpAmount;
+}
+
+function sanitizeEntry(entry: unknown): Entry {
+  if (!isRecord(entry)) return entry as Entry;
+  const next: Entry = { ...normalizeEntryStatus(entry as unknown as Entry) };
+  sanitizeOperationFields(next, entry);
+  const rateDate = typeof entry.rateDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.rateDate) ? entry.rateDate : undefined;
+  const rateSource = typeof entry.rateSource === 'string' && entry.rateSource ? entry.rateSource.slice(0, 60) : undefined;
+  if (rateDate) next.rateDate = rateDate;
+  else delete next.rateDate;
+  if (rateSource) next.rateSource = rateSource;
+  else delete next.rateSource;
+  return next;
+}
+
+function sanitizeRecurring(rec: unknown): Recurring {
+  if (!isRecord(rec)) return rec as Recurring;
+  const next: Recurring = { ...(rec as unknown as Recurring) };
+  sanitizeOperationFields(next, rec);
+  return next;
+}
+
 export function sanitizeState(raw: unknown): AppState | null {
   if (!isRecord(raw)) return null;
   if (!isRecord(raw.settings)) return null;
@@ -82,9 +126,9 @@ export function sanitizeState(raw: unknown): AppState | null {
     accounts: raw.accounts as Account[],
     categories: raw.categories as Category[],
     tags: Array.isArray(raw.tags) ? (raw.tags as Tag[]) : [],
-    entries: (raw.entries as Entry[]).map((entry) => normalizeEntryStatus(entry)),
+    entries: raw.entries.map((entry) => sanitizeEntry(entry)),
     budgets: Array.isArray(raw.budgets) ? (raw.budgets as Budget[]) : [],
-    recurring: Array.isArray(raw.recurring) ? (raw.recurring as Recurring[]) : [],
+    recurring: Array.isArray(raw.recurring) ? raw.recurring.map((rec) => sanitizeRecurring(rec)) : [],
     receipts: Array.isArray(raw.receipts) ? (raw.receipts as Receipt[]) : [],
     imports: Array.isArray(raw.imports) ? (raw.imports as ImportRecord[]) : [],
   };

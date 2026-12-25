@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Recurring, RepeatFrequency } from '../types';
 import { useStore } from '../store';
 import { currencyInfo, roundAmount } from '../lib/currencies';
+import { convertCurrency } from '../lib/exchange';
 import { FREQUENCIES, frequencyLabel, recurringFrequencyLabel } from '../lib/recurring';
 import { parseAmountInput } from '../lib/math';
 import { useT } from '../lib/i18n';
@@ -33,8 +34,10 @@ export function RecurringSheet({
 
   useEffect(() => {
     if (!open || !rec) return;
+    const opCurrency = rec.opCurrency || rec.currency;
+    const opAmount = typeof rec.opAmount === 'number' && rec.opAmount > 0 ? rec.opAmount : rec.amount;
     setDescription(rec.description);
-    setAmountText(String(rec.amount).replace('.', ','));
+    setAmountText(String(opAmount).replace('.', ','));
     setFrequency(rec.frequency);
     setInterval(rec.interval);
     setNextDate(rec.nextDate);
@@ -48,6 +51,7 @@ export function RecurringSheet({
 
   const account = state.accounts.find((item) => item.id === rec.accountId);
   const currency = account?.currency ?? rec.currency;
+  const operationCurrency = rec.opCurrency || currency;
 
   const handleSave = () => {
     const amount = parseAmountInput(amountText);
@@ -67,16 +71,19 @@ export function RecurringSheet({
       setError(t('recurring.descError'));
       return;
     }
-    saveRecurring({
+    const rounded = roundAmount(amount, operationCurrency);
+    const updated: Recurring = {
       ...rec,
       description: description.trim(),
-      amount: roundAmount(amount, currency),
+      amount: rec.opCurrency ? convertCurrency(rounded, operationCurrency, currency, state.settings.rates) : rounded,
       frequency,
       interval: Math.max(1, Math.min(999, Math.floor(interval) || 1)),
       nextDate,
       endDate: endDate || null,
       active,
-    });
+    };
+    if (rec.opCurrency) updated.opAmount = rounded;
+    saveRecurring(updated);
     notify(t('recurring.updated'));
     onClose();
   };
@@ -93,14 +100,14 @@ export function RecurringSheet({
       <Sheet open={open} onClose={onClose} title={t('recurring.editTitle')}>
         <div className="form-stack">
           <p className="hint-banner">
-            <Icon name="repeat" size={16} /> {recurringFrequencyLabel({ frequency, interval })} · {account?.name ?? t('planning.accountFallback')} · {currencyInfo(currency).code}
+            <Icon name="repeat" size={16} /> {recurringFrequencyLabel({ frequency, interval })} · {account?.name ?? t('planning.accountFallback')} · {currencyInfo(operationCurrency).code}
           </p>
           <label className="labeled-input">
             <span>{t('recurring.description')}</span>
             <input className="text-input" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={80} />
           </label>
           <label className="labeled-input">
-            <span>{t('recurring.amount', { currency: currencyInfo(currency).code })}</span>
+            <span>{t('recurring.amount', { currency: currencyInfo(operationCurrency).code })}</span>
             <input className="text-input" inputMode="decimal" value={amountText} onChange={(event) => setAmountText(event.target.value)} />
           </label>
           <div className="form-row">

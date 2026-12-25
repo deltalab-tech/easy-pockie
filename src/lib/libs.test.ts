@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { evaluateExpression, formatExpressionNumber, parseAmountInput, pressKey } from './math';
 import { addDays, addMonthsClamped, addMonthsToKey, monthOf, todayISO, toISO } from './date';
 import { budgetSpent, budgetStatuses, categoryBreakdown, entryMainAmount, isBudgetActiveInMonth, leftToSpend, monthTotals } from './budgets';
-import { advanceOccurrence, anchorDayOf, applyDueRecurring, dueDatesFor, frequencyLabel, upcomingOccurrences } from './recurring';
+import { advanceOccurrence, anchorDayOf, applyDueRecurring, createEntryFromRecurring, dueDatesFor, frequencyLabel, upcomingOccurrences } from './recurring';
+import { convertCurrency, feeOf, opAmountOf, opCurrencyOf, transferAmounts } from './exchange';
+import { sanitizeState } from './state';
 import { buildCashflow } from './cashflow';
 import { accountBalance, entriesToCsv, totalBalanceMain, transferConversion } from './stats';
 import { CURRENCIES, currencyName, defaultRatesFor, formatMoney, isCrypto, roundAmount, setBitcoinInSats } from './currencies';
@@ -552,5 +554,205 @@ describe('cryptocurrencies', () => {
     setLanguage('en');
     expect(formatMoney(0.5, 'BTC')).toBe('₿ 0.50000000');
     setLanguage('pt');
+  });
+});
+
+describe('operation currency and dated conversion', () => {
+  const rates = { BRL: 1, USD: 5, EUR: 6 };
+
+  it('converts amounts between currencies using saved rates', () => {
+    expect(convertCurrency(100, 'USD', 'BRL', rates)).toBe(500);
+    expect(convertCurrency(500, 'BRL', 'USD', rates)).toBe(100);
+    expect(convertCurrency(10, 'EUR', 'BRL', rates)).toBe(60);
+    expect(convertCurrency(12, 'BRL', 'BRL', rates)).toBe(12);
+  });
+
+  it('computes transfer debit with fee on top and destination credit', () => {
+    const amounts = transferAmounts({
+      opAmount: 100,
+      opCurrency: 'USD',
+      fee: 2,
+      fromCurrency: 'BRL',
+      toCurrency: 'EUR',
+      toAccountCurrency: 'EUR',
+      rates,
+    });
+    expect(amounts).toEqual({ debit: 510, credit: 83.33, toOpAmount: 83.33, fee: 2 });
+    const sameCurrency = transferAmounts({
+      opAmount: 100,
+      opCurrency: 'BRL',
+      fee: 0,
+      fromCurrency: 'BRL',
+      toCurrency: 'USD',
+      toAccountCurrency: 'USD',
+      rates,
+    });
+    expect(sameCurrency).toEqual({ debit: 100, credit: 20, toOpAmount: 20, fee: 0 });
+    const toDifferentAccount = transferAmounts({
+      opAmount: 100,
+      opCurrency: 'USD',
+      fee: 0,
+      fromCurrency: 'BRL',
+      toCurrency: 'EUR',
+      toAccountCurrency: 'USD',
+      rates,
+    });
+    expect(toDifferentAccount.toOpAmount).toBe(83.33);
+    expect(toDifferentAccount.credit).toBe(100);
+  });
+
+  it('falls back to legacy entry fields when operation fields are absent', () => {
+    expect(opCurrencyOf({ currency: 'BRL' })).toBe('BRL');
+    expect(opCurrencyOf({ currency: 'BRL', opCurrency: 'USD' })).toBe('USD');
+    expect(opAmountOf({ amount: 50 })).toBe(50);
+    expect(opAmountOf({ amount: 500, opAmount: 100 })).toBe(100);
+    expect(feeOf({})).toBe(0);
+    expect(feeOf({ fee: 3 })).toBe(3);
+  });
+
+  it('sanitizes operation fields when importing backups', () => {
+    const currency = 'BRL';
+    const base = makeState({ settings: makeSettings({ mainCurrency: currency, rates: { BRL: 1, USD: 5 } }) });
+    const entry = makeEntry({ id: 'e1', opCurrency: 'USD', opAmount: 100, fee: -3, toCurrency: 'EUR', toOpAmount: 90, rateDate: '2026-03-10', rateSource: 'Yahoo Finance' });
+    const rec: Recurring = {
+      id: 'r1',
+      type: 'expense',
+      amount: 50,
+      currency: 'BRL',
+      opCurrency: 'USD',
+      opAmount: 10,
+      fee: 1,
+      toCurrency: 'EUR',
+      toOpAmount: 9,
+      accountId: 'acc1',
+      description: 'Assinatura',
+      tags: [],
+      frequency: 'monthly',
+      interval: 1,
+      startDate: '2026-03-01',
+      endDate: null,
+      nextDate: '2026-04-01',
+      active: true,
+      createdAt: 1,
+    };
+    const payload = JSON.parse(JSON.stringify({ ...base, entries: [entry], recurring: [rec] }));
+    const clean = sanitizeState(payload);
+    expect(clean).not.toBeNull();
+    expect(clean?.entries[0]).toMatchObject({
+      opCurrency: 'USD',
+      opAmount: 100,
+      toCurrency: 'EUR',
+      toOpAmount: 90,
+      rateDate: '2026-03-10',
+      rateSource: 'Yahoo Finance',
+    });
+    expect(clean?.entries[0].fee).toBeUndefined();
+    expect(clean?.recurring[0]).toMatchObject({
+      opCurrency: 'USD',
+      opAmount: 10,
+      fee: 1,
+      toCurrency: 'EUR',
+      toOpAmount: 9,
+    });
+    const invalidPayload = JSON.parse(
+      JSON.stringify({
+        ...base,
+        entries: [{ ...makeEntry({ id: 'e2' }), opCurrency: 'usd', opAmount: 0, fee: 'x', rateDate: 'bad', rateSource: '' }],
+        recurring: [],
+      }),
+    );
+    const invalid = sanitizeState(invalidPayload);
+    expect(invalid?.entries[0].opCurrency).toBeUndefined();
+    expect(invalid?.entries[0].opAmount).toBeUndefined();
+    expect(invalid?.entries[0].fee).toBeUndefined();
+    expect(invalid?.entries[0].rateDate).toBeUndefined();
+    expect(invalid?.entries[0].rateSource).toBeUndefined();
+  });
+
+  it('creates recurring entries with operation currency, fee and destination credit', () => {
+    const state = makeState({
+      settings: makeSettings({ mainCurrency: 'BRL', rates: { BRL: 1, USD: 5, EUR: 6 }, ratesSource: 'Yahoo Finance' }),
+      accounts: [
+        { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: 'x' },
+        { id: 'acc2', name: 'Dolar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: 'x' },
+      ],
+    });
+    const base: Recurring = {
+      id: 'r1',
+      type: 'expense',
+      amount: 50,
+      currency: 'BRL',
+      opCurrency: 'USD',
+      opAmount: 10,
+      accountId: 'acc1',
+      description: 'Assinatura',
+      tags: [],
+      frequency: 'monthly',
+      interval: 1,
+      startDate: '2026-03-01',
+      endDate: null,
+      nextDate: '2026-04-01',
+      active: true,
+      createdAt: 1,
+    };
+    const expense = createEntryFromRecurring(base, '2026-03-10', state, 1000);
+    expect(expense).toMatchObject({
+      type: 'expense',
+      amount: 50,
+      currency: 'BRL',
+      rate: 1,
+      opCurrency: 'USD',
+      opAmount: 10,
+      rateDate: '2026-03-10',
+      rateSource: 'Yahoo Finance',
+      recurringId: 'r1',
+    });
+    expect(expense.fee).toBeUndefined();
+    const transfer = createEntryFromRecurring(
+      { ...base, id: 'r2', type: 'transfer', opAmount: 100, fee: 2, toCurrency: 'EUR', toAccountId: 'acc2' },
+      '2026-03-10',
+      state,
+      1000,
+    );
+    expect(transfer).toMatchObject({
+      type: 'transfer',
+      amount: 510,
+      currency: 'BRL',
+      toAccountId: 'acc2',
+      toAmount: 100,
+      toCurrency: 'EUR',
+      toOpAmount: 83.33,
+      fee: 2,
+      opCurrency: 'USD',
+      opAmount: 100,
+    });
+  });
+
+  it('updates account balances for transfers with fees and destination credit', () => {
+    const state = makeState({
+      accounts: [
+        { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: 'x' },
+        { id: 'acc2', name: 'Dolar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: 'x' },
+      ],
+      settings: makeSettings({ rates: { BRL: 1, USD: 5 } }),
+      entries: [
+        makeEntry({
+          id: 't1',
+          type: 'transfer',
+          amount: 510,
+          currency: 'BRL',
+          accountId: 'acc1',
+          toAccountId: 'acc2',
+          toAmount: 100,
+          opCurrency: 'USD',
+          opAmount: 98,
+          fee: 2,
+          toCurrency: 'USD',
+          toOpAmount: 100,
+        }),
+      ],
+    });
+    expect(accountBalance(state.accounts[0], state.entries)).toBe(-10);
+    expect(accountBalance(state.accounts[1], state.entries)).toBe(200);
   });
 });

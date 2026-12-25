@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Entry, EntryStatus, EntryType, Receipt, ReceiptItem, RepeatFrequency, Recurring } from '../types';
 import { useStore } from '../store';
 import { COLORS } from '../data/defaults';
-import { evaluateExpression, formatExpressionNumber, pressKey } from '../lib/math';
+import { evaluateExpression, formatExpressionNumber, parseAmountInput, pressKey } from '../lib/math';
 import { addDays, addMonthsClamped, formatDateShort, todayISO } from '../lib/date';
-import { CURRENCIES, currencyInfo, currencyName, formatMoney, roundAmount } from '../lib/currencies';
+import { CURRENCIES, currencyInfo, currencyName, formatMoney, formatNumber, roundAmount } from '../lib/currencies';
 import { anchorDayOf } from '../lib/recurring';
 import { entryStatus } from '../lib/entryStatus';
-import { transferConversion, uid } from '../lib/stats';
+import { uid } from '../lib/stats';
+import { convertCurrency, rateOrOne, transferAmounts } from '../lib/exchange';
+import { resolveDatedRates } from '../lib/rates';
 import { callAi, aiErrorText } from '../lib/ai';
 import { buildReceiptMessages, parseReceiptDraft } from '../lib/receipt';
 import { guessCategoryId } from '../lib/categorize';
@@ -64,6 +66,37 @@ const INTERVAL_UNIT_KEYS: Record<RepeatFrequency, [MessageKey, MessageKey]> = {
   yearly: ['unit.year', 'unit.years'],
 };
 
+interface EditSnapshot {
+  type: EntryType;
+  opAmount: number;
+  opCurrency: string;
+  fee: number;
+  accountId: string;
+  toAccountId: string;
+  toCurrency: string;
+  date: string;
+}
+
+interface DatedRatesState {
+  rates: Record<string, number>;
+  quoteDate: string;
+  stale: boolean;
+  loading: boolean;
+}
+
+function parseFeeInput(text: string): number | null {
+  const clean = text.trim();
+  if (!clean) return 0;
+  const value = parseAmountInput(clean);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function formatRateNumber(rate: number): string {
+  if (!Number.isFinite(rate) || rate <= 0) return '—';
+  const decimals = rate >= 100 ? 2 : rate >= 1 ? 4 : 8;
+  return formatNumber(rate, decimals);
+}
+
 export interface EntrySheetProps {
   open: boolean;
   onClose: () => void;
@@ -108,6 +141,18 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const [removedReceiptId, setRemovedReceiptId] = useState<string | null>(null);
   const [receiptProcessing, setReceiptProcessing] = useState(false);
   const [receiptError, setReceiptError] = useState('');
+  const [opCurrency, setOpCurrency] = useState('');
+  const [toCurrency, setToCurrency] = useState('');
+  const [opCurrencyTouched, setOpCurrencyTouched] = useState(false);
+  const [toCurrencyTouched, setToCurrencyTouched] = useState(false);
+  const [feeText, setFeeText] = useState('');
+  const [datedRates, setDatedRates] = useState<DatedRatesState>(() => ({
+    rates: settings.rates,
+    quoteDate: todayISO(),
+    stale: false,
+    loading: false,
+  }));
+  const editSnapshotRef = useRef<EditSnapshot | null>(null);
 
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
   const filteredCategories = useMemo(() => categories.filter((category) => category.type === (type === 'income' ? 'income' : 'expense')), [categories, type]);
@@ -129,10 +174,31 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     setRepeatInterval(1);
     setRepeatEnd('');
     if (entry) {
+      const entryOpCurrency = entry.opCurrency || entry.currency;
+      const entryOpAmount =
+        typeof entry.opAmount === 'number' && Number.isFinite(entry.opAmount) && entry.opAmount > 0 ? entry.opAmount : entry.amount;
+      const entryToAccount = entry.toAccountId ? accounts.find((account) => account.id === entry.toAccountId) : undefined;
+      const entryToCurrency = entry.toCurrency || entryToAccount?.currency || entryOpCurrency;
+      const entryFee = typeof entry.fee === 'number' && Number.isFinite(entry.fee) && entry.fee > 0 ? entry.fee : 0;
       setType(entry.type);
-      setExpression(formatExpressionNumber(entry.amount));
+      setExpression(formatExpressionNumber(entryOpAmount));
       setAccountId(entry.accountId);
       setToAccountId(entry.toAccountId ?? '');
+      setOpCurrency(entryOpCurrency);
+      setToCurrency(entryToCurrency);
+      setOpCurrencyTouched(true);
+      setToCurrencyTouched(true);
+      setFeeText(entryFee > 0 ? formatExpressionNumber(entryFee) : '');
+      editSnapshotRef.current = {
+        type: entry.type,
+        opAmount: entryOpAmount,
+        opCurrency: entryOpCurrency,
+        fee: entryFee,
+        accountId: entry.accountId,
+        toAccountId: entry.toAccountId ?? '',
+        toCurrency: entryToCurrency,
+        date: entry.date,
+      };
       setCategoryId(entry.categoryId ?? '');
       setDate(entry.date);
       setDescription(entry.description);
@@ -161,11 +227,18 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     const nextType = initialType ?? 'expense';
     const defaultAccount = activeAccounts.find((account) => account.type === 'checking') ?? activeAccounts[0] ?? accounts[0];
     const defaultAccountId = defaultAccount?.id ?? '';
+    const altAccount = activeAccounts.find((account) => account.id !== defaultAccountId) ?? accounts.find((account) => account.id !== defaultAccountId);
     const defaultCategory = categories.find((category) => category.type === (nextType === 'income' ? 'income' : 'expense'));
+    editSnapshotRef.current = null;
     setType(nextType);
     setExpression('');
     setAccountId(defaultAccountId);
-    setToAccountId(activeAccounts.find((account) => account.id !== defaultAccountId)?.id ?? '');
+    setToAccountId(altAccount?.id ?? '');
+    setOpCurrency(defaultAccount?.currency ?? settings.mainCurrency);
+    setToCurrency(altAccount?.currency ?? settings.mainCurrency);
+    setOpCurrencyTouched(false);
+    setToCurrencyTouched(false);
+    setFeeText('');
     setCategoryId(defaultCategory?.id ?? '');
     setDate(initialDate ?? today);
     setStatus('confirmed');
@@ -177,25 +250,120 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       setRepeat('monthly');
       setRepeatInterval(1);
     }
-  }, [open, entry, initialType, initialDate, startRecurring, activeAccounts, accounts, categories]);
+  }, [open, entry, initialType, initialDate, startRecurring, activeAccounts, accounts, categories, settings.mainCurrency]);
 
   const fromAccount = accounts.find((account) => account.id === accountId);
   const toAccount = accounts.find((account) => account.id === toAccountId);
   const entryCurrency = fromAccount?.currency ?? settings.mainCurrency;
+  const mainCurrency = settings.mainCurrency;
   const category = categories.find((item) => item.id === categoryId);
   const amountValue = evaluateExpression(expression);
-  const convertedAmount =
-    type === 'transfer' && fromAccount && toAccount && amountValue !== null
-      ? transferConversion(amountValue, fromAccount.currency, toAccount.currency, settings.rates)
+  const resolvedOpCurrency = opCurrency || entryCurrency;
+  const resolvedToCurrency = toCurrency || toAccount?.currency || entryCurrency;
+  const feeValue = type === 'transfer' ? parseFeeInput(feeText) : 0;
+  const needsDatedRates = useMemo(() => {
+    const involved = [entryCurrency, resolvedOpCurrency];
+    if (type === 'transfer') {
+      involved.push(resolvedToCurrency);
+      if (toAccount) involved.push(toAccount.currency);
+    }
+    if (receipt) involved.push(receipt.currency);
+    return involved.some((code) => code !== mainCurrency);
+  }, [entryCurrency, resolvedOpCurrency, type, resolvedToCurrency, toAccount, mainCurrency, receipt]);
+  const rateCodesKey = useMemo(() => {
+    const codes = new Set<string>([mainCurrency, entryCurrency, resolvedOpCurrency]);
+    if (type === 'transfer') {
+      codes.add(resolvedToCurrency);
+      if (toAccount) codes.add(toAccount.currency);
+    }
+    if (receipt) codes.add(receipt.currency);
+    return Array.from(codes)
+      .filter((code) => CURRENCIES.some((item) => item.code === code))
+      .sort()
+      .join(',');
+  }, [mainCurrency, entryCurrency, resolvedOpCurrency, type, resolvedToCurrency, toAccount, receipt]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    if (date >= today || !needsDatedRates) {
+      setDatedRates({ rates: settings.rates, quoteDate: date <= today ? date : today, stale: false, loading: false });
+      return;
+    }
+    const codes = rateCodesKey ? rateCodesKey.split(',') : [];
+    setDatedRates({ rates: settings.rates, quoteDate: date, stale: false, loading: true });
+    resolveDatedRates(date, mainCurrency, settings.rates, codes, { today })
+      .then((result) => {
+        if (cancelled) return;
+        setDatedRates({ rates: result.rates, quoteDate: result.quoteDate, stale: result.stale, loading: false });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setDatedRates({ rates: settings.rates, quoteDate: date, stale: true, loading: false });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, date, today, mainCurrency, settings.rates, needsDatedRates, rateCodesKey]);
+
+  const activeRates = datedRates.rates;
+  const accountAmount = amountValue !== null ? convertCurrency(amountValue, resolvedOpCurrency, entryCurrency, activeRates) : null;
+  const mainAmount = accountAmount !== null ? accountAmount * rateOrOne(activeRates, entryCurrency) : null;
+  const transferPreview =
+    type === 'transfer' && fromAccount && toAccount && amountValue !== null && feeValue !== null
+      ? transferAmounts({
+          opAmount: amountValue,
+          opCurrency: resolvedOpCurrency,
+          fee: feeValue,
+          fromCurrency: entryCurrency,
+          toCurrency: resolvedToCurrency,
+          toAccountCurrency: toAccount.currency,
+          rates: activeRates,
+        })
       : null;
+  const transferMainAmount = transferPreview ? transferPreview.debit * rateOrOne(activeRates, entryCurrency) : null;
+  const availableCurrencies = useMemo(() => {
+    const codes = new Set<string>([mainCurrency, ...settings.enabledCurrencies, entryCurrency, resolvedOpCurrency, resolvedToCurrency]);
+    if (toAccount) codes.add(toAccount.currency);
+    if (receipt) codes.add(receipt.currency);
+    return CURRENCIES.filter((item) => codes.has(item.code));
+  }, [mainCurrency, settings.enabledCurrencies, entryCurrency, resolvedOpCurrency, resolvedToCurrency, toAccount, receipt]);
+  const rateInfoCodes = useMemo(() => {
+    const codes = new Set<string>([resolvedOpCurrency, entryCurrency]);
+    if (type === 'transfer') {
+      codes.add(resolvedToCurrency);
+      if (toAccount) codes.add(toAccount.currency);
+    }
+    return Array.from(codes).filter((code) => code !== mainCurrency && CURRENCIES.some((item) => item.code === code));
+  }, [resolvedOpCurrency, entryCurrency, type, resolvedToCurrency, toAccount, mainCurrency]);
+  const showRateInfo = needsDatedRates;
+  const rateStatus =
+    showRateInfo && date < today
+      ? datedRates.loading
+        ? { kind: 'loading', text: t('entrySheet.ratesLoading', { date: formatDateShort(date) }) }
+        : datedRates.stale
+          ? {
+              kind: 'warning',
+              text: t('entrySheet.ratesFallback', { date: formatDateShort(date), quoteDate: formatDateShort(datedRates.quoteDate) }),
+            }
+          : { kind: 'ok', text: t('entrySheet.rateFromDate', { date: formatDateShort(datedRates.quoteDate) }) }
+      : showRateInfo
+        ? { kind: 'ok', text: '' }
+        : null;
 
   const handleTypeChange = (next: EntryType) => {
     setType(next);
     setError('');
     if (next === 'transfer') {
       setCategoryId('');
+      let nextToId = toAccountId;
       if (!toAccountId || toAccountId === accountId) {
-        setToAccountId(activeAccounts.find((account) => account.id !== accountId)?.id ?? '');
+        nextToId = activeAccounts.find((account) => account.id !== accountId)?.id ?? '';
+        setToAccountId(nextToId);
+      }
+      if (!toCurrencyTouched) {
+        const dest = accounts.find((account) => account.id === nextToId);
+        setToCurrency(dest?.currency ?? resolvedOpCurrency);
       }
     } else if (!category || category.type !== (next === 'income' ? 'income' : 'expense')) {
       setCategoryId(categories.find((item) => item.type === (next === 'income' ? 'income' : 'expense'))?.id ?? '');
@@ -205,14 +373,24 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const handleAccountSelect = (id: string) => {
     setAccountId(id);
     if (toAccountId === id) {
-      setToAccountId(activeAccounts.find((account) => account.id !== id)?.id ?? '');
-    }
-    if (entry) {
-      const acc = accounts.find((item) => item.id === id);
-      if (acc && acc.currency !== entry.currency) {
-        const converted = (entry.amount * (settings.rates[entry.currency] ?? 1)) / (settings.rates[acc.currency] ?? 1);
-        setExpression(formatExpressionNumber(roundAmount(converted, acc.currency)));
+      const nextToId = activeAccounts.find((account) => account.id !== id)?.id ?? '';
+      setToAccountId(nextToId);
+      if (!toCurrencyTouched) {
+        const dest = accounts.find((account) => account.id === nextToId);
+        setToCurrency(dest?.currency ?? resolvedOpCurrency);
       }
+    }
+    if (!opCurrencyTouched) {
+      const nextAccount = accounts.find((item) => item.id === id);
+      if (nextAccount) setOpCurrency(nextAccount.currency);
+    }
+  };
+
+  const handleToAccountSelect = (id: string) => {
+    setToAccountId(id);
+    if (!toCurrencyTouched) {
+      const dest = accounts.find((account) => account.id === id);
+      if (dest) setToCurrency(dest.currency);
     }
   };
 
@@ -254,7 +432,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         notes: '',
         items: [],
         image,
-        currency: entryCurrency,
+        currency: resolvedOpCurrency,
         total: null,
         source: 'manual',
         createdAt: null,
@@ -264,14 +442,14 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         return;
       }
       try {
-        const response = await callAi(settings, buildReceiptMessages(image, entryCurrency));
-        const draft = parseReceiptDraft(response, entryCurrency);
+        const response = await callAi(settings, buildReceiptMessages(image, resolvedOpCurrency));
+        const draft = parseReceiptDraft(response, resolvedOpCurrency);
         if (!draft) {
           setReceipt(manualReceipt);
           setReceiptError(t('receipt.aiParseError'));
           return;
         }
-        const draftCurrency = CURRENCIES.some((item) => item.code === draft.currency) ? draft.currency : entryCurrency;
+        const draftCurrency = CURRENCIES.some((item) => item.code === draft.currency) ? draft.currency : resolvedOpCurrency;
         const draftTotal = draft.total !== null && draft.total > 0 ? draft.total : null;
         setReceipt({
           id: null,
@@ -292,10 +470,9 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
           if (guessed) setCategoryId(guessed);
         }
         if (draftTotal !== null) {
-          const draftRate = settings.rates[draftCurrency] ?? 1;
-          const targetRate = settings.rates[entryCurrency] ?? 1;
-          const converted = draftCurrency === entryCurrency ? draftTotal : (draftTotal * draftRate) / targetRate;
-          setExpression(formatExpressionNumber(Math.max(0, roundAmount(converted, entryCurrency))));
+          setOpCurrency(draftCurrency);
+          setOpCurrencyTouched(true);
+          setExpression(formatExpressionNumber(draftTotal));
         }
       } catch (error) {
         setReceipt(manualReceipt);
@@ -342,9 +519,30 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       setError(t('entrySheet.errorRepeatEnd'));
       return;
     }
+    const fee = type === 'transfer' ? parseFeeInput(feeText) : 0;
+    if (fee === null) {
+      setError(t('entrySheet.errorFee'));
+      return;
+    }
+    const snapshot = editSnapshotRef.current;
+    const untouched = Boolean(
+      entry &&
+        snapshot &&
+        snapshot.type === type &&
+        snapshot.accountId === fromAccount.id &&
+        snapshot.toAccountId === toAccountId &&
+        snapshot.date === date &&
+        snapshot.opCurrency === resolvedOpCurrency &&
+        snapshot.toCurrency === resolvedToCurrency &&
+        snapshot.opAmount === value &&
+        snapshot.fee === fee,
+    );
+    if (!untouched && datedRates.loading && date < today && needsDatedRates) {
+      setError(t('entrySheet.ratesLoading', { date: formatDateShort(date) }));
+      return;
+    }
     const now = Date.now();
     const currency = fromAccount.currency;
-    const rate = settings.rates[currency] ?? 1;
     const cleanDescription = description.trim();
     const finalDescription =
       cleanDescription ||
@@ -355,30 +553,72 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     const nextEntry: Entry = {
       id: entry?.id ?? uid('entry'),
       type,
-      amount: value,
+      amount: 0,
       currency,
       accountId: fromAccount.id,
       categoryId: type === 'transfer' ? undefined : categoryId || undefined,
       date,
       description: finalDescription,
       tags: baseTags,
-      rate,
+      rate: 1,
       status: nextStatus,
       createdAt: entry?.createdAt ?? now,
       updatedAt: now,
     };
     if (location.trim()) nextEntry.location = location.trim();
-    if (type === 'transfer' && toAccount) {
-      nextEntry.toAccountId = toAccount.id;
-      nextEntry.toAmount = transferConversion(value, fromAccount.currency, toAccount.currency, settings.rates);
-    }
     if (entry?.recurringId) nextEntry.recurringId = entry.recurringId;
+
+    if (untouched && entry) {
+      nextEntry.amount = entry.amount;
+      nextEntry.currency = entry.currency;
+      nextEntry.rate = entry.rate;
+      if (entry.opCurrency) nextEntry.opCurrency = entry.opCurrency;
+      if (entry.opAmount !== undefined) nextEntry.opAmount = entry.opAmount;
+      if (entry.fee !== undefined) nextEntry.fee = entry.fee;
+      if (entry.toCurrency) nextEntry.toCurrency = entry.toCurrency;
+      if (entry.toOpAmount !== undefined) nextEntry.toOpAmount = entry.toOpAmount;
+      if (entry.rateDate) nextEntry.rateDate = entry.rateDate;
+      if (entry.rateSource) nextEntry.rateSource = entry.rateSource;
+      if (type === 'transfer' && entry.toAccountId) {
+        nextEntry.toAccountId = entry.toAccountId;
+        if (entry.toAmount !== undefined) nextEntry.toAmount = entry.toAmount;
+      }
+    } else {
+      nextEntry.amount = convertCurrency(value, resolvedOpCurrency, currency, activeRates);
+      nextEntry.rate = rateOrOne(activeRates, currency);
+      nextEntry.opCurrency = resolvedOpCurrency;
+      nextEntry.opAmount = value;
+      nextEntry.rateDate = date < today ? datedRates.quoteDate || date : date;
+      nextEntry.rateSource =
+        date < today && needsDatedRates
+          ? datedRates.stale
+            ? settings.ratesSource || 'Saved rates'
+            : 'Yahoo Finance'
+          : settings.ratesSource || 'Yahoo Finance';
+      if (type === 'transfer' && toAccount) {
+        const amounts = transferAmounts({
+          opAmount: value,
+          opCurrency: resolvedOpCurrency,
+          fee,
+          fromCurrency: currency,
+          toCurrency: resolvedToCurrency,
+          toAccountCurrency: toAccount.currency,
+          rates: activeRates,
+        });
+        nextEntry.toAccountId = toAccount.id;
+        nextEntry.toAmount = amounts.credit;
+        nextEntry.toCurrency = resolvedToCurrency;
+        nextEntry.toOpAmount = amounts.toOpAmount;
+        nextEntry.amount = amounts.debit;
+        if (fee > 0) nextEntry.fee = fee;
+      }
+    }
 
     let receiptToSave: Receipt | null = null;
     if (receipt) {
       const receiptId = receipt.id ?? uid('receipt');
-      const receiptRate = settings.rates[receipt.currency] ?? 1;
-      const totalInReceiptCurrency = receipt.currency === currency ? value : (value * rate) / receiptRate;
+      const totalInReceiptCurrency =
+        receipt.currency === resolvedOpCurrency ? value : convertCurrency(value, resolvedOpCurrency, receipt.currency, activeRates);
       const roundedTotal = Math.max(0, roundAmount(totalInReceiptCurrency, receipt.currency));
       const receiptCategory =
         type !== 'transfer' && categoryId && categories.some((item) => item.id === categoryId && item.type === (type === 'income' ? 'income' : 'expense'))
@@ -420,7 +660,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       const rec: Recurring = {
         id: recId,
         type,
-        amount: value,
+        amount: nextEntry.amount,
         currency,
         accountId: fromAccount.id,
         categoryId: type === 'transfer' ? undefined : categoryId || undefined,
@@ -434,6 +674,11 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         active: true,
         createdAt: now,
       };
+      if (nextEntry.opCurrency) rec.opCurrency = nextEntry.opCurrency;
+      if (nextEntry.opAmount !== undefined) rec.opAmount = nextEntry.opAmount;
+      if (nextEntry.fee !== undefined) rec.fee = nextEntry.fee;
+      if (nextEntry.toCurrency) rec.toCurrency = nextEntry.toCurrency;
+      if (nextEntry.toOpAmount !== undefined) rec.toOpAmount = nextEntry.toOpAmount;
       if (type === 'transfer' && toAccount) rec.toAccountId = toAccount.id;
       store.saveRecurring(rec);
       recurringCreated = true;
@@ -504,23 +749,25 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
           </div>
 
           <div className={`entry-amount ${type}`}>
-            <span className="entry-currency">{entryCurrency}</span>
+            <span className="entry-currency">{resolvedOpCurrency}</span>
             <div className={`entry-value ${exprClass} ${expression === '' ? 'placeholder' : ''}`} aria-live="polite">
-              {expression === '' ? formatMoney(0, entryCurrency) : expression.replace(/([+−×÷])/g, ' $1 ')}
+              {expression === '' ? formatMoney(0, resolvedOpCurrency) : expression.replace(/([+−×÷])/g, ' $1 ')}
             </div>
             <div className="entry-amount-hint">
               {type === 'transfer' && fromAccount && toAccount ? (
-                convertedAmount !== null ? (
+                transferPreview ? (
                   <span>
-                    {formatMoney(amountValue ?? 0, fromAccount.currency)} → {formatMoney(convertedAmount, toAccount.currency)}
+                    {formatMoney(transferPreview.debit, fromAccount.currency)} → {formatMoney(transferPreview.credit, toAccount.currency)}
                   </span>
                 ) : (
                   <span>{fromAccount.name} → {toAccount.name}</span>
                 )
+              ) : resolvedOpCurrency !== entryCurrency && accountAmount !== null ? (
+                <span>{formatMoney(accountAmount, entryCurrency)}</span>
               ) : budgets.some((budget) => budget.categoryId === categoryId && budget.categoryId !== null) ? (
                 <span>{t('entrySheet.budgetActive')}</span>
               ) : (
-                <span>{currencyName(entryCurrency)}</span>
+                <span>{currencyName(resolvedOpCurrency)}</span>
               )}
             </div>
           </div>
@@ -551,6 +798,114 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                 <Icon name="calendar" size={14} /> {t('entrySheet.dateFutureHint')}
               </p>
             ) : null}
+
+            <div className="currency-block">
+              <div className={`currency-row ${type === 'transfer' ? 'transfer' : ''}`}>
+                <label className="labeled-input">
+                  <span>{type === 'transfer' ? t('entrySheet.sourceCurrency') : t('entrySheet.currency')}</span>
+                  <select
+                    className="text-input"
+                    value={resolvedOpCurrency}
+                    onChange={(event) => {
+                      setOpCurrency(event.target.value);
+                      setOpCurrencyTouched(true);
+                    }}
+                    aria-label={type === 'transfer' ? t('entrySheet.sourceCurrencyAria') : t('entrySheet.currencyAria')}
+                  >
+                    {availableCurrencies.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {item.code} · {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {type === 'transfer' ? (
+                  <label className="labeled-input">
+                    <span>{t('entrySheet.destinationCurrency')}</span>
+                    <select
+                      className="text-input"
+                      value={resolvedToCurrency}
+                      onChange={(event) => {
+                        setToCurrency(event.target.value);
+                        setToCurrencyTouched(true);
+                      }}
+                      aria-label={t('entrySheet.destinationCurrencyAria')}
+                    >
+                      {availableCurrencies.map((item) => (
+                        <option key={item.code} value={item.code}>
+                          {item.code} · {item.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
+              {type === 'transfer' ? (
+                <label className="labeled-input fee-field">
+                  <span>{t('entrySheet.feeLabel')}</span>
+                  <input
+                    className="text-input"
+                    inputMode="decimal"
+                    value={feeText}
+                    onChange={(event) => setFeeText(event.target.value)}
+                    placeholder={t('entrySheet.feePlaceholder')}
+                    aria-label={t('entrySheet.feeAria')}
+                  />
+                  <small className="field-hint">{t('entrySheet.feeHint', { currency: resolvedOpCurrency })}</small>
+                </label>
+              ) : null}
+
+              {type === 'transfer' && transferPreview && fromAccount && toAccount ? (
+                <p className="rate-preview">
+                  {t('entrySheet.debited', { amount: formatMoney(transferPreview.debit, entryCurrency) })}
+                  {' → '}
+                  {t('entrySheet.credited', { amount: formatMoney(transferPreview.credit, toAccount.currency) })}
+                  {transferMainAmount !== null && entryCurrency !== mainCurrency ? (
+                    <> · {t('entrySheet.convertedTo', { amount: formatMoney(transferMainAmount, mainCurrency) })}</>
+                  ) : null}
+                  {resolvedOpCurrency !== resolvedToCurrency ? (
+                    <>
+                      {' · '}
+                      {t('entrySheet.rateLine', {
+                        from: resolvedOpCurrency,
+                        rate: formatRateNumber(rateOrOne(activeRates, resolvedOpCurrency) / rateOrOne(activeRates, resolvedToCurrency)),
+                        to: resolvedToCurrency,
+                      })}
+                    </>
+                  ) : null}
+                </p>
+              ) : type !== 'transfer' && resolvedOpCurrency !== entryCurrency && accountAmount !== null ? (
+                <p className="rate-preview">
+                  {t('entrySheet.convertedTo', { amount: formatMoney(accountAmount, entryCurrency) })}
+                  {' · '}
+                  {t('entrySheet.rateLine', {
+                    from: resolvedOpCurrency,
+                    rate: formatRateNumber(rateOrOne(activeRates, resolvedOpCurrency) / rateOrOne(activeRates, entryCurrency)),
+                    to: entryCurrency,
+                  })}
+                  {mainAmount !== null && entryCurrency !== mainCurrency ? (
+                    <> · {t('entrySheet.convertedTo', { amount: formatMoney(mainAmount, mainCurrency) })}</>
+                  ) : null}
+                </p>
+              ) : null}
+
+              {showRateInfo && rateInfoCodes.length > 0 ? (
+                <div className="rate-details">
+                  {!datedRates.loading
+                    ? rateInfoCodes.map((code) => (
+                        <span key={code} className="rate-chip">
+                          {t('entrySheet.rateLine', {
+                            from: code,
+                            rate: formatRateNumber(rateOrOne(activeRates, code) / rateOrOne(activeRates, mainCurrency)),
+                            to: mainCurrency,
+                          })}
+                        </span>
+                      ))
+                    : null}
+                  {rateStatus && rateStatus.text ? <p className={`rate-status ${rateStatus.kind}`}>{rateStatus.text}</p> : null}
+                </div>
+              ) : null}
+            </div>
 
             {entry && date <= today && (
               <div className="status-block">
@@ -881,7 +1236,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         onClose={() => setPicker(null)}
         options={toAccountOptions}
         value={toAccountId}
-        onSelect={setToAccountId}
+        onSelect={handleToAccountSelect}
       />
       <OptionSheet
         open={picker === 'category'}

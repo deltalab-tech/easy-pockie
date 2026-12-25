@@ -143,3 +143,171 @@ export async function fetchYahooQuotes(
   if (succeeded === 0) throw new Error('Yahoo Finance unavailable');
   return quotes;
 }
+
+export interface ChartPayload {
+  chart?: {
+    result?: Array<{
+      meta?: { symbol?: string; currency?: string };
+      timestamp?: number[];
+      indicators?: { quote?: Array<{ close?: Array<number | null> }> };
+    }>;
+    error?: { code?: string; description?: string } | null;
+  };
+}
+
+export interface HistoricalQuote {
+  close: number;
+  date: string;
+}
+
+export interface DatedRatesResult {
+  rates: Record<string, number>;
+  requestedDate: string;
+  quoteDate: string;
+  stale: boolean;
+}
+
+export interface DatedRatesOptions {
+  fetcher?: RatesFetcher;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  today?: string;
+}
+
+const historicalCache = new Map<string, HistoricalQuote>();
+
+export function clearHistoricalRatesCache(): void {
+  historicalCache.clear();
+}
+
+function localDateISO(value: Date): string {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function epochSeconds(date: string, offsetDays: number): number {
+  const [year, month, day] = date.split('-').map(Number);
+  return Math.floor(Date.UTC(year, month - 1, day + offsetDays) / 1000);
+}
+
+export function parseChartBar(payload: ChartPayload, requestedDate: string): HistoricalQuote | null {
+  const result = payload.chart?.result?.[0];
+  const timestamps = result?.timestamp;
+  const closes = result?.indicators?.quote?.[0]?.close;
+  if (!Array.isArray(timestamps) || !Array.isArray(closes)) return null;
+  let best: HistoricalQuote | null = null;
+  for (let index = 0; index < timestamps.length; index++) {
+    const timestamp = timestamps[index];
+    const close = closes[index];
+    if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) continue;
+    if (typeof close !== 'number' || !Number.isFinite(close) || close <= 0) continue;
+    const barDate = new Date(timestamp * 1000).toISOString().slice(0, 10);
+    if (barDate > requestedDate) continue;
+    if (!best || barDate >= best.date) best = { close, date: barDate };
+  }
+  return best;
+}
+
+function chartUrls(symbol: string, date: string): string[] {
+  const query = `period1=${epochSeconds(date, -10)}&period2=${epochSeconds(date, 1)}&interval=1d`;
+  const encoded = encodeURIComponent(symbol);
+  const targets = [
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encoded}?${query}`,
+    `https://query2.finance.yahoo.com/v8/finance/chart/${encoded}?${query}`,
+  ];
+  const urls: string[] = [];
+  for (const target of targets) {
+    urls.push(`https://proxy.cors.dev/?url=${encodeURIComponent(target)}`);
+    urls.push(`https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`);
+    urls.push(target);
+  }
+  return urls;
+}
+
+export async function fetchHistoricalQuote(
+  code: string,
+  date: string,
+  options: { fetcher?: RatesFetcher; signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<HistoricalQuote | null> {
+  if (code === 'USD') return { close: 1, date };
+  const symbol = yahooSymbolFor(code);
+  if (!symbol) return null;
+  const key = `${symbol}|${date}`;
+  const cached = historicalCache.get(key);
+  if (cached) return cached;
+  const fetcher = options.fetcher ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 15000;
+  for (const url of chartUrls(symbol, date)) {
+    if (options.signal?.aborted) return null;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const onAbort = () => controller.abort();
+      options.signal?.addEventListener('abort', onAbort);
+      try {
+        const response = await fetcher(url, { signal: controller.signal, headers: { Accept: 'application/json' } });
+        if (!response.ok) continue;
+        const payload = (await response.json()) as ChartPayload;
+        const bar = parseChartBar(payload, date);
+        if (bar) {
+          historicalCache.set(key, bar);
+          return bar;
+        }
+      } finally {
+        clearTimeout(timer);
+        options.signal?.removeEventListener('abort', onAbort);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+export async function resolveDatedRates(
+  requestedDate: string,
+  mainCurrency: string,
+  currentRates: Record<string, number>,
+  codes: string[],
+  options: DatedRatesOptions = {},
+): Promise<DatedRatesResult> {
+  const today = options.today ?? localDateISO(new Date());
+  const base = { ...currentRates, [mainCurrency]: 1 };
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate);
+  if (!validDate || requestedDate >= today) {
+    return { rates: base, requestedDate, quoteDate: today, stale: false };
+  }
+  const known = new Set(CURRENCIES.map((currency) => currency.code));
+  const needed = Array.from(new Set([mainCurrency, ...codes])).filter((code) => known.has(code));
+  const quotes: Record<string, number> = { USD: 1 };
+  const fetched = await Promise.all(
+    needed
+      .filter((code) => code !== 'USD')
+      .map(async (code) => ({ code, bar: await fetchHistoricalQuote(code, requestedDate, options) })),
+  );
+  const quoteDates: string[] = [];
+  let missing = 0;
+  for (const { code, bar } of fetched) {
+    if (!bar) {
+      missing++;
+      continue;
+    }
+    const usdValue = isCrypto(code) ? bar.close : 1 / bar.close;
+    if (Number.isFinite(usdValue) && usdValue > 0) {
+      quotes[code] = usdValue;
+      quoteDates.push(bar.date);
+    } else {
+      missing++;
+    }
+  }
+  const dated = buildRatesFromUsdQuotes(quotes, mainCurrency);
+  if (!dated) {
+    return { rates: base, requestedDate, quoteDate: requestedDate, stale: true };
+  }
+  const rates = mergeRates(base, dated, mainCurrency);
+  quoteDates.sort();
+  const quoteDate = quoteDates.length > 0 ? quoteDates[quoteDates.length - 1] : requestedDate;
+  return { rates, requestedDate, quoteDate, stale: missing > 0 };
+}

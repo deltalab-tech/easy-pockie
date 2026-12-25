@@ -2,7 +2,7 @@
 
 **Free personal finance tracker with no sign-up — a mobile-first PWA in English, Portuguese, and Spanish.**
 
-[Open the app on GitHub Pages](https://deltalab-tech.github.io/easy-pockie/) · Version **1.0.3** · [MIT License](LICENSE)
+[Open the app on GitHub Pages](https://deltalab-tech.github.io/easy-pockie/) · Version **1.0.4** · [MIT License](LICENSE)
 
 Easy Pockie runs directly in your phone or computer browser, with no server and no account: all data stays in the device's `localStorage` and can be split across **multiple users** on the same device. The app can be installed as a PWA, works offline after the first visit, and unlocks every feature with no subscription, ads, or limits.
 
@@ -17,10 +17,10 @@ English is the primary language: the interface is available in English, Portugue
 
 ## Features
 
-- **Entries**: expenses, income, and transfers between accounts, with a built-in calculator keypad (supports expressions like `12+3×4`), past/today/tomorrow/future dates, description, category, tags, location, notes, and recurrence. Future entries stay pending and feed the cash-flow projection; when their date arrives, the app asks you to confirm whether they were **completed** or **not done**.
+- **Entries**: expenses, income, and transfers between accounts, with a built-in calculator keypad (supports expressions like `12+3×4`), past/today/tomorrow/future dates, description, category, tags, location, notes, and recurrence. Each expense or income can be recorded in a different operation currency from the account and is converted at the exchange rate for the entry date; transfers can use different source and destination currencies and include an optional fee. Future entries stay pending and feed the cash-flow projection; when their date arrives, the app asks you to confirm whether they were **completed** or **not done**.
 - **Calendar and cash flow**: switch between **List** and **Calendar** in Entries, browse months, and tap a day to view or add entries. The **Cash flow** view shows today's balance, projected 30-day income and expenses, a month-by-month projection (6 or 12 months ahead), and upcoming entries and active recurrences.
 - **Accounts**: multiple types (cash, checking, savings, credit card, investments, other), with opening balance, icon, color, archiving, and real-time balances.
-- **Multi-currency with cryptocurrencies**: 33 fiat currencies and 40 cryptocurrencies, each with its own decimals (e.g. 8 for BTC, 6 for ETH), configurable main currency, enabled currencies, and automatic exchange-rate updates from Yahoo Finance when the app opens (manual editing also available). With Bitcoin as the main currency, the balance card in **Overview** and **Accounts** offers a toggle between **Bitcoin** and **Sats** without changing stored values.
+- **Multi-currency with cryptocurrencies**: 33 fiat currencies and 40 cryptocurrencies, each with its own decimals (e.g. 8 for BTC, 6 for ETH), configurable main currency, enabled currencies, and automatic exchange-rate updates from Yahoo Finance when the app opens (manual editing also available). Entries dated in the past use the historical Yahoo Finance rate for that date (with the latest saved rates as fallback when offline), and the entry form shows the rate and conversion before saving. With Bitcoin as the main currency, the balance card in **Overview** and **Accounts** offers a toggle between **Bitcoin** and **Sats** without changing stored values.
 - **Receipts in entries**: take or pick a receipt photo directly in **New entry** (expense, income, or transfer), store the compressed image and receipt data with the entry, and optionally let AI suggest fields from the photo.
 - **Bank statement and card bill import**: read OFX/QFX files (bank statements or credit card bills) and CSV/TXT files with date, description, and amount (or separate debit/credit columns), review each entry in the preview, convert currency at the current rate, and skip duplicates.
 - **Inconsistency checks**: automatic on-device checks (duplicates, invalid accounts/receipts, negative balances, over-budget categories) plus optional AI analysis. Planned future entries are not flagged as errors.
@@ -46,7 +46,8 @@ English is the primary language: the interface is available in English, Portugue
 ### Entries, calendar, and cash flow
 
 - In **New entry**, choose **Expense**, **Income**, or **Transfer**, enter the amount on the keypad (supports `+`, `-`, `×`, `÷`, and parentheses), and pick date, account, category, tags, location, and notes.
-- Past dates count toward balances and history. Future dates are saved as pending, receive a **future** badge, and stay out of the balance until confirmed.
+- In expense and income entries, **Operation currency** lets you enter the amount in a currency other than the account's; the form converts it to the account currency and to the main currency using the rate for the chosen date (the rate line and date are shown before saving). In transfers, choose the **Source currency** and **Destination currency** and optionally enter a **Fee** charged on top of the amount in the source currency; the form shows the debited and credited amounts before saving.
+- Past dates count toward balances and history and use the historical Yahoo Finance rate for the conversion when currencies differ. Future dates are saved as pending, receive a **future** badge, and stay out of the balance until confirmed.
 - When a future entry's date arrives, the app shows an alert and opens **Confirm entries**, where each item can be marked **Completed** (counts in balances, budgets, and charts) or **Not done** (excluded from totals and can be reopened later), or edited.
 - In **Entries**, switch between **List** and **Calendar**. In the calendar, colored dots indicate activity: green for income, red for expenses, and blue for transfers; future entries are outlined. Tap a day to view entries for that date or add a new one with that date pre-filled.
 - Open **Cash flow** from the card in **Overview** (or **View cash flow**) and choose a 6- or 12-month horizon. Account transfers do not change total balance; archived accounts, paused recurrences, and not-done entries are excluded from the projection.
@@ -104,8 +105,8 @@ Responses are suggestions only: nothing is changed automatically, so review them
 
 - **Start screen**: when the app opens without an active session (or after **Sign out / Lock**), it shows the user list with initials avatars, names, and PIN badges. Tap your name: users without a lock enter directly; users with a PIN see the PIN field and, when enabled, the biometric option.
 - **Create new user**: tap **Create new user** on the start screen (or **More → Profile → Create new user**). The form opens with a **New user** badge and a **Cancel** button to go back without creating anything. If the name is empty, the app uses **User** (or **User 2**, **User 3**, …). Manually typed duplicate names are allowed; use different names for easier selection.
-- **Sign out / Lock**: in **More → Profile**. It signs out of the current session without erasing any data, clears the Google Drive token from memory, and returns to the user list. To keep the current user and only require the PIN, use **Lock now** in the **App lock** card.
-- **Erase all my data**: in **More → Profile → Erase my data**, with confirmation. It removes only the signed-in user and everything belonging to them on this device (entries, accounts, budgets, recurrences, receipts, settings, API keys, Gemini credential, Client ID, and Google Drive data, PIN, and biometrics) and revokes the Drive session. Other users are unaffected. If this was the last user, the app returns to the welcome screen.
+- **Sign out / Lock**: in **More → Profile**. It signs out of the current session without erasing any data or the user's saved Google Drive session, and returns to the user list. To keep the current user and only require the PIN, use **Lock now** in the **App lock** card.
+- **Erase all my data**: in **More → Profile → Erase my data**, with confirmation. It removes only the signed-in user and everything belonging to them on this device (entries, accounts, budgets, recurrences, receipts, settings, API keys, Gemini credential, Client ID, stored Google Drive session, PIN, and biometrics) and revokes the Drive session. Other users are unaffected. If this was the last user, the app returns to the welcome screen.
 - **PIN lock**: in **More → Profile → App lock**, enable **Enable PIN lock** and choose a 4–8 digit numeric PIN. With the lock enabled, the app asks for the PIN when opening or reloading, tapping **Lock now**, selecting a protected user on the start screen, and returning to the tab after at least 1 minute in the background. After 5 wrong attempts, unlocking that user is disabled for 30 seconds.
 - **Biometrics**: on devices and browsers that support WebAuthn (fingerprint or face recognition), **Unlock with biometrics** appears on the lock screen after a one-time enrollment. Biometrics require HTTPS or `localhost`; on local network HTTP addresses (such as `http://192.168.x.x`) or browsers without a platform authenticator, the option is hidden and the PIN still works.
 - **Change PIN** and **Disable lock** require the current PIN. The PIN is stored as a salted hash in this device's `localStorage`, per user. The lock, PIN, and biometric credential are local only: they are never included in exported JSON or Google Drive backups and are never overwritten when importing a backup. The lock protects access to the interface; it does not encrypt `localStorage` data — on a shared device, also use the system screen lock.
@@ -143,14 +144,15 @@ Sync is **optional** and uses Google sign-in (Google Identity Services) and the 
 - **Download from Drive** downloads the remote backup and replaces the active user's local data, always after confirmation.
 - **Delete backup** removes only the `financas-backup.json` file from Drive after confirmation; local data and the Google connection stay active.
 - **Sync automatically** (on by default): while connected, changes are uploaded to Drive about 2.5 seconds after each change. There is no background sync while the app is closed.
-- **Disconnect** ends the Google session and revokes the token; the Client ID, auto-sync preference, and last sync date remain saved for the user.
+- **Stable Google session**: the connection (access token, expiration, and email) is saved per user in this browser and restored when the app is reopened or when you sign back into that user, so you do not need to repeat the Google sign-in on every visit. While the app is open, the session is renewed silently with Google Identity Services before it expires and when the tab becomes active again, and a Drive request rejected with 401 is retried once after a silent renewal. If Google revokes access or requires interaction, the Drive card shows that the session expired and offers **Reconnect Google Drive**.
+- **Disconnect** ends the Google session, revokes the token, and removes the saved session for that user; the Client ID, auto-sync preference, and last sync date remain saved for the user.
 - The uploaded backup contains only the active user's data at that moment (no PIN/biometrics and no other local users; API keys follow the inclusion setting described above).
 
 ### Limitations and caveats
 
 - **Google does not accept non-localhost HTTP origins.** Sign-in works at `http://localhost:4173` (or `http://localhost:5173`) on a computer and at any published HTTPS address, but not at `http://192.168.x.x` when accessing from a phone on the local network. To connect from a phone, use the app published over HTTPS (such as GitHub Pages) or a server with HTTPS.
 - You must provide your own OAuth Client ID; the app ships with no fixed credentials.
-- The access token is kept only in tab memory: reloading the page or closing the browser requires connecting again.
+- Google Identity Services in a browser-only app issues short-lived access tokens and no refresh token, so automatic renewal depends on the Google session and consent still being valid in the browser. Extended offline periods, cleared browser data, revoked access, or stricter third-party cookie policies can require a manual **Reconnect Google Drive**; the app never promises an eternal login.
 - There is no conflict merging and no real-time sync between devices: the last upload wins. To sync between two devices, connect on the one with the newest data and upload; on the other, connect and download before editing.
 - There is **one backup file per Google account** (`financas-backup.json`). If two local users connect to the same Google account, they share that file and overwrite each other; in that case use different Google accounts or the JSON backup.
 
@@ -159,7 +161,7 @@ Sync is **optional** and uses Google sign-in (Google Identity Services) and the 
 - **"Access blocked" / `Error 403: access_denied`**: this comes from the Google OAuth consent screen, not from the app. If the Google Cloud app is still in **Testing** mode, only accounts listed under **OAuth consent screen → Audience → Test users** can sign in. Open the consent screen settings, add the Google account you use to connect under **Test users** (or click **Publish app** to move to Production), wait a minute, and try **Connect Google Drive** again. If the error mentions the app has not completed verification, publishing the app or using a test user resolves it for personal use.
 - **Sign-in denied or origin error**: make sure the exact origin (scheme + host + port, no path) is listed under **Authorized JavaScript origins** for the same Client ID pasted into the app. Changes in Google Cloud can take a few minutes to propagate.
 - **"No backup found on Google Drive"**: tap **Send to Drive** first.
-- **"Google session expired"**: tap **Connect Google Drive** again.
+- **"Google session expired" / reconnect needed**: the app tries to renew the session silently first. If Google still refuses (access revoked, expired consent, blocked popups, or offline too long), the Drive card shows **Reconnect Google Drive**; tap it and authorize again. Your local data is not affected.
 - **Failed to load Google script**: check your internet connection, ad blockers, or privacy extensions.
 - **Drive API disabled**: confirm the Google Drive API is enabled in the project.
 
@@ -207,12 +209,12 @@ To install as an app: on Android/Chrome use **Install app** or **Add to Home scr
 
 ## Privacy and local storage
 
-- Data stays only in this browser's `localStorage`: the user list and active session live in `financas.easy-pockie.users.v1`, and each user lives in `financas.easy-pockie.user.<id>`. A legacy single-user key `financas.easy-pockie.v1` is migrated automatically to the first user on first launch. Clearing site data erases everything.
+- Data stays only in this browser's `localStorage`: the user list and active session live in `financas.easy-pockie.users.v1`, each user lives in `financas.easy-pockie.user.<id>`, and each user's saved Google Drive session lives in `financas.easy-pockie.drive.<id>`. A legacy single-user key `financas.easy-pockie.v1` is migrated automatically to the first user on first launch. Clearing site data erases everything.
 - Each browser/device has its own data; without Google Drive, use the JSON backup to move data between them.
 - Receipt photos and statement files are processed/stored only in the browser; nothing is uploaded when importing a statement. Content sent to an AI feature (financial summary or receipt photo when AI receipt reading is enabled) goes directly to the chosen provider — in free mode, to community providers such as AI Horde, LLM7, and Pollinations.
 - The app lock (PIN and biometric credential) stays only on this device, per user, and is never included in exports or backups.
 - Exchange rates are fetched from Yahoo Finance through public CORS proxies (which see the requested symbols, not your financial data).
-- There is no app-owned login, automatic bank connection, billing, ads, or telemetry. Google Drive is optional, accessed only when you connect your account and enter a Client ID, and the access token lives only in tab memory (it is discarded and revoked when you sign out, switch users, erase the user's data, or close the tab).
+- There is no app-owned login, automatic bank connection, billing, ads, or telemetry. Google Drive is optional, accessed only when you connect your account and enter a Client ID. The current access token is saved per user in this browser's `localStorage` so the connection survives reloads, closing the browser, and signing out and back in; it is renewed silently when Google allows it, and it is removed and revoked when you tap **Disconnect**, erase the user's data, or revoke access on the Google side.
 
 ## Development and tests
 

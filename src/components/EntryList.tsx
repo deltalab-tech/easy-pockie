@@ -36,6 +36,11 @@ export function EntryRow({
   if (entry.location) metaParts.push(entry.location);
   const sign = entry.type === 'expense' ? '−' : entry.type === 'income' ? '+' : '';
   const converted = entry.type !== 'transfer' && entry.currency !== mainCurrency ? entryMainAmount(entry) : null;
+  const opCurrency = entry.opCurrency && entry.opCurrency !== entry.currency ? entry.opCurrency : null;
+  const opAmount = opCurrency && typeof entry.opAmount === 'number' && Number.isFinite(entry.opAmount) ? entry.opAmount : null;
+  const hasOp = opCurrency !== null && opAmount !== null;
+  const fee = typeof entry.fee === 'number' && Number.isFinite(entry.fee) && entry.fee > 0 ? entry.fee : 0;
+  const displayAmount = entry.type !== 'transfer' && hasOp && opAmount !== null && opCurrency !== null ? formatMoney(opAmount, opCurrency) : formatMoney(entry.amount, entry.currency);
   const today = todayISO();
   const status = entryStatus(entry);
   const pending = status === 'pending';
@@ -83,9 +88,16 @@ export function EntryRow({
       <span className="entry-row-amount">
         <strong className={`amount-${entry.type}`}>
           {sign}
-          {formatMoney(entry.amount, entry.currency)}
+          {displayAmount}
         </strong>
+        {entry.type !== 'transfer' && hasOp && <small>= {formatMoney(entry.amount, entry.currency)}</small>}
         {converted !== null && <small>≈ {formatMoney(converted, mainCurrency)}</small>}
+        {entry.type === 'transfer' && (hasOp || fee > 0) && (
+          <small>
+            {formatMoney(opAmount ?? entry.amount, opCurrency ?? entry.currency)}
+            {fee > 0 ? ` + ${formatMoney(fee, opCurrency ?? entry.currency)} ${t('entry.feeWord')}` : ''}
+          </small>
+        )}
         {entry.type === 'transfer' && toAccount && entry.toAmount !== undefined && toAccount.currency !== entry.currency && (
           <small>→ {formatMoney(entry.toAmount, toAccount.currency)}</small>
         )}

@@ -650,6 +650,9 @@ export function More({ notify }: { notify: (message: string) => void }) {
             <p className="hint-line">
               <Icon name="info" size={14} /> {t('drive.originNote')}
             </p>
+            <p className="hint-line">
+              <Icon name="info" size={14} /> {t('drive.sessionHint')}
+            </p>
             <p className="hint-line hint-warning">
               <Icon name="warning" size={14} /> {t('drive.accessBlockedHint')}
             </p>
@@ -657,13 +660,27 @@ export function More({ notify }: { notify: (message: string) => void }) {
             <div className="subsection">
               <p className={`hint-banner ${drive.connected ? '' : 'warning'}`}>
                 <Icon name={drive.connected ? 'cloud' : 'info'} size={16} />
-                {drive.connected ? t('drive.connectedAs', { email: drive.email ?? 'Google' }) : t('drive.notConnected')}
+                {drive.connected
+                  ? t('drive.connectedAs', { email: drive.email ?? 'Google' })
+                  : !drive.connected && drive.needsReconnect
+                    ? drive.email
+                      ? t('drive.expiredAs', { email: drive.email })
+                      : t('drive.needsReconnect')
+                    : t('drive.notConnected')}
               </p>
               <div className="data-actions">
                 {!drive.connected ? (
-                  <button type="button" className="btn btn-primary" onClick={handleConnectDrive} disabled={drive.connecting}>
-                    <Icon name="cloud" size={18} /> {drive.connecting ? t('drive.connecting') : t('drive.connect')}
-                  </button>
+                  <>
+                    <button type="button" className="btn btn-primary" onClick={handleConnectDrive} disabled={drive.connecting}>
+                      <Icon name="cloud" size={18} />{' '}
+                      {drive.connecting ? t('drive.connecting') : drive.needsReconnect ? t('drive.reconnect') : t('drive.connect')}
+                    </button>
+                    {drive.needsReconnect && (
+                      <button type="button" className="btn btn-danger-ghost" onClick={() => store.disconnectDrive()}>
+                        <Icon name="close" size={18} /> {t('drive.disconnect')}
+                      </button>
+                    )}
+                  </>
                 ) : (
                   <>
                     <button type="button" className="btn btn-danger" onClick={() => setConfirmDeleteDrive(true)} disabled={drive.syncing}>

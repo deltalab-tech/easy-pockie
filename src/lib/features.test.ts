@@ -5,10 +5,14 @@ import { setLanguage } from './i18n';
 import { normalizeFlexibleDate, normalizeText, parseLocalizedNumber } from './parse';
 import {
   buildRatesFromUsdQuotes,
+  clearHistoricalRatesCache,
   fetchYahooQuotes,
   mergeRates,
+  parseChartBar,
   parseSparkQuotes,
+  resolveDatedRates,
   yahooSymbolFor,
+  type ChartPayload,
   type SparkPayload,
 } from './rates';
 import {
@@ -32,7 +36,16 @@ import {
   parseAiIssues,
 } from './analysis';
 import { todayISO } from './date';
-import { deleteBackupFromDrive, DriveError } from './drive';
+import {
+  clearStoredDriveSession,
+  deleteBackupFromDrive,
+  driveSessionKey,
+  DriveError,
+  loadDriveSession,
+  requestDriveToken,
+  saveDriveSession,
+  type DriveStorage,
+} from './drive';
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
   return {
@@ -577,6 +590,170 @@ describe('Google Drive backup deletion', () => {
     );
     try {
       await expect(deleteBackupFromDrive('token-abc')).rejects.toBeInstanceOf(DriveError);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('dated exchange rates', () => {
+  it('picks the latest valid close on or before the requested date', () => {
+    const payload: ChartPayload = {
+      chart: {
+        result: [
+          {
+            timestamp: [
+              Date.UTC(2026, 2, 6) / 1000,
+              Date.UTC(2026, 2, 7) / 1000,
+              Date.UTC(2026, 2, 9) / 1000,
+              Date.UTC(2026, 2, 10) / 1000,
+            ],
+            indicators: { quote: [{ close: [5.1, null, 5.25, 5.3] }] },
+          },
+        ],
+      },
+    };
+    expect(parseChartBar(payload, '2026-03-09')).toEqual({ close: 5.25, date: '2026-03-09' });
+    expect(parseChartBar(payload, '2026-03-08')).toEqual({ close: 5.1, date: '2026-03-06' });
+    expect(parseChartBar(payload, '2026-03-05')).toBeNull();
+    expect(parseChartBar({ chart: { result: [] } }, '2026-03-09')).toBeNull();
+  });
+
+  it('converts historical quotes to main currency rates and caches successes', async () => {
+    clearHistoricalRatesCache();
+    const calls: string[] = [];
+    const fetcher = vi.fn(async (input: string) => {
+      const url = String(input);
+      calls.push(url);
+      const brl = url.includes('USDBRL');
+      const body: ChartPayload = {
+        chart: {
+          result: [
+            {
+              timestamp: [Date.UTC(2026, 2, 6) / 1000],
+              indicators: { quote: [{ close: [brl ? 5.2 : 0.92] }] },
+            },
+          ],
+        },
+      };
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    const result = await resolveDatedRates('2026-03-09', 'BRL', { BRL: 1, USD: 6, EUR: 6.5 }, ['EUR'], {
+      fetcher,
+      today: '2026-03-25',
+    });
+    expect(result.stale).toBe(false);
+    expect(result.quoteDate).toBe('2026-03-06');
+    expect(result.requestedDate).toBe('2026-03-09');
+    expect(result.rates.USD).toBeCloseTo(5.2, 6);
+    expect(result.rates.EUR).toBeCloseTo(5.2 / 0.92, 6);
+    expect(result.rates.BRL).toBe(1);
+    const callCount = calls.length;
+    expect(callCount).toBe(2);
+    const cached = await resolveDatedRates('2026-03-09', 'BRL', { BRL: 1, USD: 6, EUR: 6.5 }, ['EUR'], {
+      fetcher,
+      today: '2026-03-25',
+    });
+    expect(calls.length).toBe(callCount);
+    expect(cached.rates.EUR).toBeCloseTo(5.2 / 0.92, 6);
+  });
+
+  it('keeps saved rates with a stale flag when historical quotes are unavailable', async () => {
+    clearHistoricalRatesCache();
+    const offline = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    const result = await resolveDatedRates('2026-03-09', 'BRL', { BRL: 1, USD: 5 }, ['USD'], {
+      fetcher: offline,
+      today: '2026-03-25',
+    });
+    expect(result.stale).toBe(true);
+    expect(result.rates).toEqual({ BRL: 1, USD: 5 });
+    expect(offline).toHaveBeenCalled();
+  });
+
+  it('uses current rates without fetching for today or future dates', async () => {
+    clearHistoricalRatesCache();
+    const fetcher = vi.fn(async () => new Response('{}', { status: 200 }));
+    const today = await resolveDatedRates('2026-03-25', 'BRL', { BRL: 1, USD: 5 }, ['USD'], { fetcher, today: '2026-03-25' });
+    expect(today.stale).toBe(false);
+    expect(today.rates).toEqual({ BRL: 1, USD: 5 });
+    const future = await resolveDatedRates('2026-04-01', 'BRL', { BRL: 1, USD: 5 }, ['USD'], { fetcher, today: '2026-03-25' });
+    expect(future.stale).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('Google Drive session persistence', () => {
+  function memoryStorage(): DriveStorage & { data: Map<string, string> } {
+    const data = new Map<string, string>();
+    return {
+      data,
+      getItem: (key) => data.get(key) ?? null,
+      setItem: (key, value) => {
+        data.set(key, value);
+      },
+      removeItem: (key) => {
+        data.delete(key);
+      },
+    };
+  }
+
+  it('saves, restores and clears a session per user', () => {
+    const storage = memoryStorage();
+    saveDriveSession(storage, 'u1', { accessToken: 'tok-1', expiresAt: 123456, email: 'user@example.com' });
+    const loaded = loadDriveSession(storage, 'u1');
+    expect(loaded).toMatchObject({ accessToken: 'tok-1', expiresAt: 123456, email: 'user@example.com' });
+    expect(loaded?.savedAt).toBeGreaterThan(0);
+    expect(loadDriveSession(storage, 'u2')).toBeNull();
+    saveDriveSession(storage, 'u1', { accessToken: '', expiresAt: 0, email: 'user@example.com' });
+    expect(loadDriveSession(storage, 'u1')).toMatchObject({ accessToken: '', expiresAt: 0, email: 'user@example.com' });
+    saveDriveSession(storage, 'u2', { accessToken: 'tok-2', expiresAt: 999, email: null });
+    clearStoredDriveSession(storage, 'u1');
+    expect(loadDriveSession(storage, 'u1')).toBeNull();
+    expect(loadDriveSession(storage, 'u2')).toMatchObject({ accessToken: 'tok-2', email: null });
+  });
+
+  it('ignores malformed or empty stored sessions', () => {
+    const storage = memoryStorage();
+    expect(loadDriveSession(storage, '')).toBeNull();
+    storage.setItem(driveSessionKey('u1'), '{bad');
+    expect(loadDriveSession(storage, 'u1')).toBeNull();
+    storage.setItem(driveSessionKey('u1'), JSON.stringify({ accessToken: 'tok', expiresAt: 10, email: 'a@b.c' }));
+    expect(loadDriveSession(storage, 'u1')).toBeNull();
+    storage.setItem(driveSessionKey('u1'), JSON.stringify({ savedAt: 5, accessToken: 7, expiresAt: 'x', email: 9 }));
+    expect(loadDriveSession(storage, 'u1')).toEqual({ accessToken: '', expiresAt: 0, email: null, savedAt: 5 });
+  });
+
+  it('requests silent tokens without interactive prompt', async () => {
+    const requests: Array<{ prompt?: string }> = [];
+    vi.stubGlobal('document', {});
+    vi.stubGlobal('window', {
+      google: {
+        accounts: {
+          oauth2: {
+            initTokenClient: (config: {
+              callback: (response: { access_token: string; expires_in: number }) => void;
+              error_callback: (error: { type?: string }) => void;
+            }) => ({
+              requestAccessToken: (overrides?: { prompt?: string }) => {
+                requests.push(overrides ?? {});
+                config.callback({ access_token: 'silent-token', expires_in: 3600 });
+              },
+            }),
+            revoke: () => undefined,
+          },
+        },
+      },
+    });
+    try {
+      const silent = await requestDriveToken('client-id', { silent: true });
+      expect(silent.accessToken).toBe('silent-token');
+      expect(silent.expiresAt).toBeGreaterThan(Date.now());
+      expect(requests[0]).toEqual({ prompt: '' });
+      const explicit = await requestDriveToken('client-id');
+      expect(explicit.accessToken).toBe('silent-token');
+      expect(requests[1]).toEqual({ prompt: 'consent' });
     } finally {
       vi.unstubAllGlobals();
     }

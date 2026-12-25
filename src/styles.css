@@ -2015,6 +2015,70 @@ select.text-input {
   gap: 8px;
 }
 
+.currency-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.currency-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.currency-row.transfer {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fee-field {
+  width: 100%;
+}
+
+.rate-preview {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.rate-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.rate-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rate-status {
+  margin: 0;
+  width: 100%;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.rate-status.warning {
+  color: var(--warning);
+}
+
+.rate-status.loading {
+  color: var(--accent);
+}
+
 .select-field {
   display: flex;
   align-items: center;
