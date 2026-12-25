@@ -10,7 +10,7 @@ export function Onboarding() {
   const t = useT();
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState(() => detectMainCurrency());
-  const [sample, setSample] = useState(false);
+  const [sample, setSample] = useState(true);
   const language = store.state.settings.language;
   const creatingUser = store.canCancelOnboarding;
 
@@ -55,25 +55,28 @@ export function Onboarding() {
           </select>
         </label>
 
-        <div className="onboarding-choice">
-          <button type="button" className={`choice-card ${!sample ? 'selected' : ''}`} onClick={() => setSample(false)} aria-pressed={!sample}>
-            <span className="choice-icon">
-              <Icon name="wallet" size={22} />
-            </span>
-            <span>
-              <strong>{t('onboarding.emptyTitle')}</strong>
-              <small>{t('onboarding.emptyDesc', { amount: formatMoney(0, currency) })}</small>
-            </span>
-          </button>
-          <button type="button" className={`choice-card ${sample ? 'selected' : ''}`} onClick={() => setSample(true)} aria-pressed={sample}>
-            <span className="choice-icon">
-              <Icon name="sparkles" size={22} />
-            </span>
-            <span>
-              <strong>{t('onboarding.sampleTitle')}</strong>
-              <small>{t('onboarding.sampleDesc', { currency: currencyName(currency).toLowerCase() })}</small>
-            </span>
-          </button>
+        <div className="labeled-input" role="group" aria-labelledby="onboarding-start-label">
+          <span id="onboarding-start-label">{t('onboarding.chooseStart')}</span>
+          <div className="onboarding-choice">
+            <button type="button" className={`choice-card ${!sample ? 'selected' : ''}`} onClick={() => setSample(false)} aria-pressed={!sample}>
+              <span className="choice-icon">
+                <Icon name="wallet" size={22} />
+              </span>
+              <span>
+                <strong>{t('onboarding.emptyTitle')}</strong>
+                <small>{t('onboarding.emptyDesc', { amount: formatMoney(0, currency) })}</small>
+              </span>
+            </button>
+            <button type="button" className={`choice-card ${sample ? 'selected' : ''}`} onClick={() => setSample(true)} aria-pressed={sample}>
+              <span className="choice-icon">
+                <Icon name="sparkles" size={22} />
+              </span>
+              <span>
+                <strong>{t('onboarding.sampleTitle')}</strong>
+                <small>{t('onboarding.sampleDesc', { currency: currencyName(currency).toLowerCase() })}</small>
+              </span>
+            </button>
+          </div>
         </div>
 
         <button

@@ -2,7 +2,7 @@
 
 **Free personal finance tracker with no sign-up — a mobile-first PWA in English, Portuguese, and Spanish.**
 
-[Open the app on GitHub Pages](https://deltalab-tech.github.io/easy-pockie/) · Version **1.0.2** · [MIT License](LICENSE)
+[Open the app on GitHub Pages](https://deltalab-tech.github.io/easy-pockie/) · Version **1.0.3** · [MIT License](LICENSE)
 
 Easy Pockie runs directly in your phone or computer browser, with no server and no account: all data stays in the device's `localStorage` and can be split across **multiple users** on the same device. The app can be installed as a PWA, works offline after the first visit, and unlocks every feature with no subscription, ads, or limits.
 
@@ -13,7 +13,7 @@ English is the primary language: the interface is available in English, Portugue
 1. Open **[deltalab-tech.github.io/easy-pockie](https://deltalab-tech.github.io/easy-pockie/)** on your phone or computer.
 2. **Android (Chrome)**: menu **⋮ → Install app** (or **Add to Home screen**).
 3. **iPhone/iPad (Safari)**: **Share → Add to Home Screen**.
-4. On first launch, enter your name, choose the main language and currency, and tap **Get started** with **Start from scratch** (selected by default) or choose **Explore with sample data**. After the first online load, the app opens offline.
+4. On first launch, enter your name, choose the main language and currency, and under **Choose how to start** pick how to begin: **Explore with sample data** is selected by default, and **Start from scratch** appears first in the list. After the first online load, the app opens offline.
 
 ## Features
 
@@ -39,7 +39,7 @@ English is the primary language: the interface is available in English, Portugue
 
 ### Getting started
 
-- On first launch, enter your name, choose the main language and main currency, and tap **Get started**. **Start from scratch** is selected by default and creates two basic accounts with a zero balance; **Explore with sample data** loads ready-made entries, accounts, and budgets so you can try the app first.
+- On first launch, enter your name, choose the main language and main currency, and under **Choose how to start** pick **Explore with sample data** (selected by default, with ready-made entries, accounts, and budgets so you can try the app first) or **Start from scratch** (listed first, creates two basic accounts with a zero balance). Then tap **Get started**.
 - In **More → Accounts**, add accounts with an opening balance, currency, icon, and color. In **More → Categories** and **More → Tags**, customize your classifications.
 - The **New entry** button is always available at the bottom of the screen.
 

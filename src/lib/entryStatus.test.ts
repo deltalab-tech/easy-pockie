@@ -236,6 +236,7 @@ describe('language options and about text', () => {
       expect(free.length).toBeGreaterThan(0);
       expect(translate(lang, 'more.exportJson').length).toBeGreaterThan(0);
       expect(translate(lang, 'more.dataHint').length).toBeGreaterThan(0);
+      expect(translate(lang, 'onboarding.chooseStart').length).toBeGreaterThan(0);
       expect(translate(lang, 'more.aboutRepo').length).toBeGreaterThan(0);
       expect(translate(lang, 'dashboard.sampleTitle').length).toBeGreaterThan(0);
       expect(translate(lang, 'dashboard.sampleDesc').length).toBeGreaterThan(0);
