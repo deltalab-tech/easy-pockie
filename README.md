@@ -2,7 +2,7 @@
 
 **Free personal finance tracker with no sign-up — a mobile-first PWA in English, Portuguese, and Spanish.**
 
-[Open the app on GitHub Pages](https://deltalab-tech.github.io/easy-pockie/) · Version **1.0.1** · [MIT License](LICENSE)
+[Open the app on GitHub Pages](https://deltalab-tech.github.io/easy-pockie/) · Version **1.0.2** · [MIT License](LICENSE)
 
 Easy Pockie runs directly in your phone or computer browser, with no server and no account: all data stays in the device's `localStorage` and can be split across **multiple users** on the same device. The app can be installed as a PWA, works offline after the first visit, and unlocks every feature with no subscription, ads, or limits.
 
@@ -13,7 +13,7 @@ English is the primary language: the interface is available in English, Portugue
 1. Open **[deltalab-tech.github.io/easy-pockie](https://deltalab-tech.github.io/easy-pockie/)** on your phone or computer.
 2. **Android (Chrome)**: menu **⋮ → Install app** (or **Add to Home screen**).
 3. **iPhone/iPad (Safari)**: **Share → Add to Home Screen**.
-4. On first launch, create your user, choose the main currency, and start from scratch or load the sample data. After the first online load, the app opens offline.
+4. On first launch, enter your name, choose the main language and currency, and tap **Get started** with **Start from scratch** (selected by default) or choose **Explore with sample data**. After the first online load, the app opens offline.
 
 ## Features
 
@@ -33,12 +33,13 @@ English is the primary language: the interface is available in English, Portugue
 - **App lock**: per-user 4–8 digit numeric PIN, required when opening the app, tapping **Lock now**, returning to the tab after 1 minute in the background, and selecting a protected user; optional WebAuthn biometrics when available.
 - **Backup and data**: export/import the active user's JSON backup, export entries to CSV, and optionally sync with Google Drive (details below).
 - **PWA**: installable, with a service worker and offline launch after the first visit.
+- **Automatic responsive layout**: detects phones, tablets, and desktops from the screen width and adapts automatically — bottom navigation and single-column cards on phones, a wider two-column dashboard on tablets, and a left sidebar with a two-column dashboard on desktops.
 
 ## Usage guide
 
 ### Getting started
 
-- On first launch, enter your name, choose the main language and main currency. Start with the default accounts or with **sample data** to explore the app.
+- On first launch, enter your name, choose the main language and main currency, and tap **Get started**. **Start from scratch** is selected by default and creates two basic accounts with a zero balance; **Explore with sample data** loads ready-made entries, accounts, and budgets so you can try the app first.
 - In **More → Accounts**, add accounts with an opening balance, currency, icon, and color. In **More → Categories** and **More → Tags**, customize your classifications.
 - The **New entry** button is always available at the bottom of the screen.
 
@@ -114,7 +115,7 @@ Responses are suggestions only: nothing is changed automatically, so review them
 - **JSON backup**: in **More → Settings → Data and settings**, tap **Export data and settings (JSON)** to download a file with the active user's data (entries, accounts, categories, tags, budgets, recurrences, receipts with compressed photos, imports) and settings (language, theme, currencies, rates, profile, and AI). To restore, use **Import data and settings (JSON)** — the active user's current data is replaced after confirmation.
 - API keys (custom API and Gemini credential) are included in the JSON and Drive backup only when **Include API keys in exports and sync** is enabled; when disabled (default), they stay on this device and are preserved when importing a backup without keys. PIN and biometrics are never included.
 - **CSV**: **Export entries (CSV)** creates a file with the active user's entries for Excel/Sheets, with headers, dates, numbers, and types in the active language.
-- **Sample data**: **Load sample data** replaces the active user's current data with a sample set (useful for testing; export a backup first).
+- **Sample data**: **Load sample data** replaces the active user's current data with a sample set (useful for testing; export a backup first). While sample data is active, **Overview** shows a highlighted notice right below the header with a **Delete sample data** button to remove all sample entries, accounts, budgets, and recurrences before you start entering real data (after confirmation, it resets to two clean accounts). The notice disappears once the sample data is deleted or you start from scratch.
 - Data lives only in this browser. Clearing site data erases everything; to move data to another device, use the JSON backup or Google Drive.
 
 ## Google Drive sync
@@ -155,11 +156,12 @@ Sync is **optional** and uses Google sign-in (Google Identity Services) and the 
 
 ### Common Drive issues
 
+- **"Access blocked" / `Error 403: access_denied`**: this comes from the Google OAuth consent screen, not from the app. If the Google Cloud app is still in **Testing** mode, only accounts listed under **OAuth consent screen → Audience → Test users** can sign in. Open the consent screen settings, add the Google account you use to connect under **Test users** (or click **Publish app** to move to Production), wait a minute, and try **Connect Google Drive** again. If the error mentions the app has not completed verification, publishing the app or using a test user resolves it for personal use.
 - **Sign-in denied or origin error**: make sure the exact origin (scheme + host + port, no path) is listed under **Authorized JavaScript origins** for the same Client ID pasted into the app. Changes in Google Cloud can take a few minutes to propagate.
 - **"No backup found on Google Drive"**: tap **Send to Drive** first.
 - **"Google session expired"**: tap **Connect Google Drive** again.
 - **Failed to load Google script**: check your internet connection, ad blockers, or privacy extensions.
-- **Drive API disabled or access denied**: confirm the Google Drive API is enabled in the project and your account was added as a test user while the app is in testing mode.
+- **Drive API disabled**: confirm the Google Drive API is enabled in the project.
 
 ## Run locally
 
@@ -219,7 +221,7 @@ npm test
 npm run build
 ```
 
-- `npm test` runs the Vitest suite (keypad/expression rules, dates and recurrences, budgets, balances, entry status, cash flow, currencies and sats, translations, CSV, sample data, exchange rates, localized number/date parsing, OFX/CSV import, categorization, inconsistency checks, AI, backup, PIN lock, Google Drive, and user profiles).
+- `npm test` runs the Vitest suite (keypad/expression rules, dates and recurrences, budgets, balances, entry status, cash flow, currencies and sats, translations, CSV, sample data, automatic device detection, exchange rates, localized number/date parsing, OFX/CSV import, categorization, inconsistency checks, AI, backup, PIN lock, Google Drive, and user profiles).
 - `npm run build` runs `tsc --noEmit` and generates `dist/`.
 - The GitHub Pages workflow runs `npm ci`, `npm test`, and `npm run build` before publishing.
 
@@ -227,7 +229,7 @@ npm run build
 
 - `src/types.ts` — data model.
 - `src/data/defaults.ts` — default categories, tags, accounts, sample data, and name localization.
-- `src/lib/` — pure rules: fiat currencies and cryptocurrencies (`currencies.ts`), Yahoo rates (`rates.ts`), dates, keypad math, budgets, recurrences, statistics, entry status (`entryStatus.ts`), cash flow (`cashflow.ts`), CSV, i18n, statement import (`importers.ts`), receipts and AI (`ai.ts`, `receipt.ts`, `analysis.ts`, `categorize.ts`, `parse.ts`), app lock (`appLock.ts`), user profiles (`profiles.ts`), and Google Drive (`drive.ts`).
+- `src/lib/` — pure rules: fiat currencies and cryptocurrencies (`currencies.ts`), Yahoo rates (`rates.ts`), dates, keypad math, budgets, recurrences, statistics, entry status (`entryStatus.ts`), cash flow (`cashflow.ts`), CSV, i18n, device detection (`device.ts`), statement import (`importers.ts`), receipts and AI (`ai.ts`, `receipt.ts`, `analysis.ts`, `categorize.ts`, `parse.ts`), app lock (`appLock.ts`), user profiles (`profiles.ts`), and Google Drive (`drive.ts`).
 - `src/components/` — UI components (sheets, entry keypad, charts, lists, calendar, pending confirmation, currency picker, Bitcoin/Sats toggle, `EntrySheet`, `AppLockCard`, `LockScreen`, `ImportsPanel`, and `AiPanel`).
 - `src/screens/` — screens (Onboarding, Overview, Entries, Planning, Charts, Cash flow, More).
 - `src/store.tsx` — global state, profiles and session, persistence, localization, and actions.

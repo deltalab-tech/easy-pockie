@@ -650,6 +650,9 @@ export function More({ notify }: { notify: (message: string) => void }) {
             <p className="hint-line">
               <Icon name="info" size={14} /> {t('drive.originNote')}
             </p>
+            <p className="hint-line hint-warning">
+              <Icon name="warning" size={14} /> {t('drive.accessBlockedHint')}
+            </p>
 
             <div className="subsection">
               <p className={`hint-banner ${drive.connected ? '' : 'warning'}`}>
@@ -705,6 +708,12 @@ export function More({ notify }: { notify: (message: string) => void }) {
             </div>
             <p>{t('more.aboutText', { brand: 'Easy Pockie' })}</p>
             <p>{t('more.aboutFree')}</p>
+            <p>
+              {t('more.aboutRepo')}{' '}
+              <a className="repo-link" href="https://github.com/deltalab-tech/easy-pockie" target="_blank" rel="noreferrer">
+                https://github.com/deltalab-tech/easy-pockie
+              </a>
+            </p>
             <p className="muted small">{t('more.aboutPwa')}</p>
           </section>
         </>

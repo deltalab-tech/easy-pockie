@@ -677,6 +677,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         fresh.settings.onboarded = true;
         fresh.settings.userName = resolvedName;
         fresh.settings.language = lang;
+        fresh.settings.sampleDataActive = sample;
         let nextState: AppState;
         if (sample) {
           const seeded = sampleState(mainCurrency, lang);
@@ -963,7 +964,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const currency = prev.settings.mainCurrency;
           const lang = prev.settings.language;
           const fresh = createInitialState(currency, lang);
-          fresh.settings = { ...prev.settings, onboarded: true };
+          fresh.settings = { ...prev.settings, onboarded: true, sampleDataActive: sample };
           if (sample) {
             const seeded = sampleState(currency, lang);
             seeded.settings = fresh.settings;

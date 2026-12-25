@@ -12,6 +12,7 @@ import { EntryRow, buildLookup } from '../components/EntryList';
 import { Icon } from '../components/Icons';
 import { MonthNav } from '../components/MonthNav';
 import { EntrySheet } from '../components/EntrySheet';
+import { ConfirmDialog } from '../components/Sheet';
 import { BtcDisplayToggle } from '../components/BtcDisplayToggle';
 import type { TabId } from '../App';
 
@@ -28,10 +29,12 @@ export function Dashboard({
   onEditEntry: (entry: Entry) => void;
   notify: (message: string) => void;
 }) {
-  const { state } = useStore();
+  const store = useStore();
+  const { state } = store;
   const t = useT();
   const { settings, accounts, categories, tags, entries, budgets } = state;
   const [quickAdd, setQuickAdd] = useState(false);
+  const [confirmClearSample, setConfirmClearSample] = useState(false);
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
   const lookup = useMemo(() => buildLookup(accounts, categories, tags), [accounts, categories, tags]);
 
@@ -66,7 +69,7 @@ export function Dashboard({
   const monthName = monthLabel(monthKey);
 
   return (
-    <div className="screen">
+    <div className="screen dashboard-screen">
       <header className="screen-header">
         <div>
           <small className="eyebrow">
@@ -79,6 +82,23 @@ export function Dashboard({
           <Icon name="settings" size={22} />
         </button>
       </header>
+
+      {settings.sampleDataActive && (
+        <section className="sample-banner" role="status" aria-live="polite">
+          <span className="sample-banner-icon">
+            <Icon name="warning" size={18} />
+          </span>
+          <div className="sample-banner-body">
+            <div>
+              <h2>{t('dashboard.sampleTitle')}</h2>
+              <p>{t('dashboard.sampleDesc')}</p>
+            </div>
+            <button type="button" className="btn btn-primary" onClick={() => setConfirmClearSample(true)}>
+              <Icon name="trash" size={16} /> {t('dashboard.deleteSample')}
+            </button>
+          </div>
+        </section>
+      )}
 
       <MonthNav monthKey={monthKey} onChange={setMonthKey} />
 
@@ -170,7 +190,7 @@ export function Dashboard({
         </section>
       )}
 
-      <section className="card">
+      <section className="card spend-card">
         <div className="card-head">
           <h2>{t('dashboard.spendByCategory')}</h2>
           <button type="button" className="link-btn" onClick={() => onNavigate('charts', { month: monthKey })}>
@@ -195,7 +215,7 @@ export function Dashboard({
         )}
       </section>
 
-      <section className="card">
+      <section className="card entries-card">
         <div className="card-head">
           <h2>{t('dashboard.entriesMonth', { month: monthName })}</h2>
           <button type="button" className="link-btn" onClick={() => onNavigate('entries', { month: monthKey })}>
@@ -220,6 +240,19 @@ export function Dashboard({
       </section>
 
       <EntrySheet open={quickAdd} onClose={() => setQuickAdd(false)} notify={notify} />
+      <ConfirmDialog
+        open={confirmClearSample}
+        title={t('dashboard.clearSampleTitle')}
+        message={t('dashboard.clearSampleMessage')}
+        confirmLabel={t('dashboard.clearSampleConfirm')}
+        danger
+        onConfirm={() => {
+          setConfirmClearSample(false);
+          store.resetAll(false);
+          notify(t('notify.sampleCleared'));
+        }}
+        onCancel={() => setConfirmClearSample(false)}
+      />
     </div>
   );
 }

@@ -28,6 +28,7 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     aiGeminiApiKey: 'gemini-secret',
     aiGeminiModel: 'gemini-2.0-flash',
     backupIncludeAiKeys: false,
+    sampleDataActive: false,
     appLockEnabled: false,
     appLockPinHash: '',
     appLockPinSalt: '',

@@ -4,6 +4,7 @@ import { StoreProvider, useEffectiveTheme, useStore } from './store';
 import { currentMonthKey, todayISO } from './lib/date';
 import { isDuePendingEntry } from './lib/entryStatus';
 import { localeFor, useT, type MessageKey } from './lib/i18n';
+import { detectDevice } from './lib/device';
 import { Onboarding } from './screens/Onboarding';
 import { Dashboard } from './screens/Dashboard';
 import { Entries } from './screens/Entries';
@@ -159,6 +160,10 @@ function MainApp() {
       </button>
 
       <nav className="bottom-nav" aria-label={t('app.mainNav')}>
+        <button type="button" className="nav-new-btn" onClick={openNewEntry}>
+          <Icon name="plus" size={20} />
+          <span>{t('app.newEntry')}</span>
+        </button>
         {NAV_ITEMS.map((item) => (
           <button
             key={item.id}
@@ -190,6 +195,15 @@ function AppRouter() {
   const { state, hydrated } = store;
   const t = useT();
   const theme = useEffectiveTheme(state.settings.theme);
+
+  useEffect(() => {
+    const applyDevice = () => {
+      document.documentElement.dataset.device = detectDevice(window.innerWidth);
+    };
+    applyDevice();
+    window.addEventListener('resize', applyDevice);
+    return () => window.removeEventListener('resize', applyDevice);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

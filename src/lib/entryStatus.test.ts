@@ -39,6 +39,7 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     aiGeminiApiKey: '',
     aiGeminiModel: 'gemini-2.0-flash',
     backupIncludeAiKeys: false,
+    sampleDataActive: false,
     appLockEnabled: false,
     appLockPinHash: '',
     appLockPinSalt: '',
@@ -235,6 +236,11 @@ describe('language options and about text', () => {
       expect(free.length).toBeGreaterThan(0);
       expect(translate(lang, 'more.exportJson').length).toBeGreaterThan(0);
       expect(translate(lang, 'more.dataHint').length).toBeGreaterThan(0);
+      expect(translate(lang, 'more.aboutRepo').length).toBeGreaterThan(0);
+      expect(translate(lang, 'dashboard.sampleTitle').length).toBeGreaterThan(0);
+      expect(translate(lang, 'dashboard.sampleDesc').length).toBeGreaterThan(0);
+      expect(translate(lang, 'dashboard.deleteSample').length).toBeGreaterThan(0);
+      expect(translate(lang, 'drive.accessBlockedHint').length).toBeGreaterThan(0);
       expect(translate(lang, 'pending.title').length).toBeGreaterThan(0);
     }
   });

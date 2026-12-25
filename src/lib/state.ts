@@ -62,6 +62,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     aiGeminiApiKey: text(raw.aiGeminiApiKey, 500),
     aiGeminiModel: text(raw.aiGeminiModel, 120) || base.aiGeminiModel,
     backupIncludeAiKeys: raw.backupIncludeAiKeys === true,
+    sampleDataActive: raw.sampleDataActive === true,
     appLockEnabled,
     appLockPinHash: appLockEnabled ? lockPinHash : '',
     appLockPinSalt: appLockEnabled ? lockPinSalt : '',

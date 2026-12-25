@@ -144,6 +144,7 @@ export interface Settings {
   aiGeminiApiKey: string;
   aiGeminiModel: string;
   backupIncludeAiKeys: boolean;
+  sampleDataActive: boolean;
   appLockEnabled: boolean;
   appLockPinHash: string;
   appLockPinSalt: string;

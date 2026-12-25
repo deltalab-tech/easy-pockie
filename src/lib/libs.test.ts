@@ -33,6 +33,7 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     aiGeminiApiKey: '',
     aiGeminiModel: 'gemini-2.0-flash',
     backupIncludeAiKeys: false,
+    sampleDataActive: false,
     appLockEnabled: false,
     appLockPinHash: '',
     appLockPinSalt: '',
@@ -430,6 +431,8 @@ describe('sample data', () => {
   it('creates a coherent sample state with budgets and recurring rules', () => {
     const sample = sampleState('BRL');
     expect(sample.settings.onboarded).toBe(true);
+    expect(sample.settings.sampleDataActive).toBe(true);
+    expect(createInitialState('BRL').settings.sampleDataActive).toBe(false);
     expect(sample.accounts.length).toBeGreaterThanOrEqual(3);
     expect(sample.entries.length).toBeGreaterThan(20);
     expect(sample.budgets.length).toBeGreaterThanOrEqual(3);

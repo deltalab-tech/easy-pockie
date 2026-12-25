@@ -181,6 +181,7 @@ export function DEFAULT_SETTINGS(mainCurrency = 'BRL', lang: Language = getLangu
     aiGeminiApiKey: '',
     aiGeminiModel: 'gemini-2.0-flash',
     backupIncludeAiKeys: false,
+    sampleDataActive: false,
     appLockEnabled: false,
     appLockPinHash: '',
     appLockPinSalt: '',
@@ -366,7 +367,7 @@ export function sampleState(mainCurrency: string, lang: Language = getLanguage()
   const sample = createSampleData(mainCurrency, lang);
   return {
     ...base,
-    settings: { ...base.settings, onboarded: true, userName: translate(lang, 'sample.userName') },
+    settings: { ...base.settings, onboarded: true, sampleDataActive: true, userName: translate(lang, 'sample.userName') },
     ...sample,
   };
 }
