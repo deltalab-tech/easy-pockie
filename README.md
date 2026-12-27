@@ -128,7 +128,7 @@ Sync is **optional** and uses Google sign-in (Google Identity Services) and the 
 
 1. Go to the [Google Cloud Console](https://console.cloud.google.com/) and create (or choose) a project.
 2. In **APIs & Services → Library**, enable the **Google Drive API**.
-3. In **APIs & Services → OAuth consent screen**, configure the app (**External** user type, basic details) and add your email as a test user while the app is in testing mode.
+3. In **APIs & Services → OAuth consent screen**, configure the app (**External** user type and basic details). Keep the app in **Testing** mode and add your own Google account under **Audience → Test users** — this is the default configuration because this is your own personal application. Add any other Google accounts you intend to use with the app as test users too, since only listed test users can sign in while the app is in Testing mode.
 4. In **APIs & Services → Credentials → Create credentials → OAuth client ID**, choose **Web application**.
 5. Under **Authorized JavaScript origins**, add the **exact** origin where the app is opened (no path and no trailing slash):
    - `https://deltalab-tech.github.io` — for the app published on GitHub Pages (do not include `/easy-pockie`);
@@ -159,7 +159,7 @@ Sync is **optional** and uses Google sign-in (Google Identity Services) and the 
 
 ### Common Drive issues
 
-- **"Access blocked" / `Error 403: access_denied`**: this comes from the Google OAuth consent screen, not from the app. If the Google Cloud app is still in **Testing** mode, only accounts listed under **OAuth consent screen → Audience → Test users** can sign in. Open the consent screen settings, add the Google account you use to connect under **Test users** (or click **Publish app** to move to Production), wait a minute, and try **Connect Google Drive** again. If the error mentions the app has not completed verification, publishing the app or using a test user resolves it for personal use.
+- **"Access blocked" / `Error 403: access_denied`**: this comes from the Google OAuth consent screen, not from the app. In the default setup for your own application, the app stays in **Testing** mode and only accounts listed under **OAuth consent screen → Audience → Test users** can sign in. Open the consent screen settings, add the Google account you use to connect under **Test users** (or click **Publish app** to move to Production if you prefer to make it available to other accounts), wait a minute, and try **Connect Google Drive** again. If the error mentions the app has not completed verification, publishing the app or using a test user resolves it for personal use.
 - **Sign-in denied or origin error**: make sure the exact origin (scheme + host + port, no path) is listed under **Authorized JavaScript origins** for the same Client ID pasted into the app. Changes in Google Cloud can take a few minutes to propagate.
 - **"No backup found on Google Drive"**: tap **Send to Drive** first.
 - **"Google session expired" / reconnect needed**: the app tries to renew the session silently first. If Google still refuses (access revoked, expired consent, blocked popups, or offline too long), the Drive card shows **Reconnect Google Drive**; tap it and authorize again. Your local data is not affected.
