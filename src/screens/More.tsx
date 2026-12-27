@@ -469,6 +469,17 @@ export function More({ notify }: { notify: (message: string) => void }) {
               </select>
             </label>
             <p className="hint-line">{t('more.languageHint')}</p>
+            <label className="toggle-row">
+              <span>
+                <strong>{t('more.virtualKeypad')}</strong>
+                <small>{t('more.virtualKeypadHint')}</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.virtualKeypad}
+                onChange={(event) => store.updateSettings({ virtualKeypad: event.target.checked })}
+              />
+            </label>
           </section>
 
           <section className="card">

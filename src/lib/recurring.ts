@@ -1,6 +1,6 @@
 import type { AppState, Entry, Recurring, RepeatFrequency } from '../types';
 import { addDays, addMonthsClamped, parseISO } from './date';
-import { convertCurrency, feeOf, hasOperationFields, rateOrOne, transferAmounts } from './exchange';
+import { convertCurrency, feeModeOf, feeOf, hasOperationFields, rateOrOne, transferAmounts } from './exchange';
 import { tr, type MessageKey } from './i18n';
 
 export const FREQUENCIES: RepeatFrequency[] = ['daily', 'weekly', 'monthly', 'yearly'];
@@ -124,13 +124,15 @@ export function createEntryFromRecurring(rec: Recurring, date: string, state: Ap
   if (rec.type === 'transfer' && rec.toAccountId) {
     const toAccountCurrency = toAccount?.currency ?? fromCurrency;
     const toCurrency = rec.toCurrency || toAccountCurrency;
-    const amounts = transferAmounts({ opAmount, opCurrency, fee, fromCurrency, toCurrency, toAccountCurrency, rates });
+    const feeMode = feeModeOf(rec);
+    const amounts = transferAmounts({ opAmount, opCurrency, fee, feeMode, fromCurrency, toCurrency, toAccountCurrency, rates });
     entry.amount = amounts.debit;
     entry.toAccountId = rec.toAccountId;
     entry.toAmount = amounts.credit;
     entry.toCurrency = toCurrency;
     entry.toOpAmount = amounts.toOpAmount;
     if (fee > 0) entry.fee = fee;
+    if (rec.feeMode) entry.feeMode = feeMode;
   }
   if (rec.categoryId && rec.type !== 'transfer') entry.categoryId = rec.categoryId;
   return entry;

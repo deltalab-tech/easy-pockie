@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { AiFeature, AiProvider } from '../types';
+import type { AiProvider } from '../types';
 import { useStore } from '../store';
 import { useT } from '../lib/i18n';
 import { formatMoney } from '../lib/currencies';
@@ -16,6 +16,7 @@ import {
   type IssueSeverity,
 } from '../lib/analysis';
 import { Icon, type IconName } from './Icons';
+import { ConsentDialog } from './Sheet';
 
 type TestState = { status: 'idle' | 'testing' | 'ok' | 'error'; message: string };
 
@@ -25,12 +26,6 @@ type EvaluationState = { loading: boolean; error: string; result: AccountEvaluat
 const PROVIDER_OPTIONS: Array<{ value: AiProvider; titleKey: 'ai.providerOwn' | 'ai.providerFree'; descKey: 'ai.providerOwnDesc' | 'ai.providerFreeDesc'; icon: IconName }> = [
   { value: 'free', titleKey: 'ai.providerFree', descKey: 'ai.providerFreeDesc', icon: 'cloud' },
   { value: 'own', titleKey: 'ai.providerOwn', descKey: 'ai.providerOwnDesc', icon: 'settings' },
-];
-
-const FEATURE_OPTIONS: Array<{ value: AiFeature; titleKey: 'ai.featureReceipt' | 'ai.featureConsistency' | 'ai.featureEvaluation'; descKey: 'ai.featureReceiptDesc' | 'ai.featureConsistencyDesc' | 'ai.featureEvaluationDesc'; icon: IconName }> = [
-  { value: 'receipt', titleKey: 'ai.featureReceipt', descKey: 'ai.featureReceiptDesc', icon: 'camera' },
-  { value: 'consistency', titleKey: 'ai.featureConsistency', descKey: 'ai.featureConsistencyDesc', icon: 'warning' },
-  { value: 'evaluation', titleKey: 'ai.featureEvaluation', descKey: 'ai.featureEvaluationDesc', icon: 'chart' },
 ];
 
 const SEVERITY_KEY = {
@@ -72,15 +67,11 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
   const [testState, setTestState] = useState<TestState>({ status: 'idle', message: '' });
   const [consistency, setConsistency] = useState<ConsistencyState | null>(null);
   const [evaluation, setEvaluation] = useState<EvaluationState | null>(null);
+  const [consentTarget, setConsentTarget] = useState<'consistency' | 'evaluation' | null>(null);
 
   const configProblem = aiConfigProblem(settings);
   const localIssues = useMemo(() => detectLocalIssues(state), [state]);
   const metrics = useMemo(() => accountMetrics(state), [state]);
-
-  const featureEnabled = (feature: AiFeature) => settings.aiFeatures[feature] === true;
-  const setFeature = (feature: AiFeature, enabled: boolean) => {
-    store.updateSettings({ aiFeatures: { ...settings.aiFeatures, [feature]: enabled } });
-  };
 
   const handleTest = async () => {
     setTestState({ status: 'testing', message: t('ai.testing') });
@@ -97,7 +88,6 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
   };
 
   const handleConsistency = async () => {
-    if (!featureEnabled('consistency')) return;
     setConsistency({ loading: true, error: '', summary: '', issues: [] });
     try {
       const response = await callAi(settings, buildConsistencyMessages(state, localIssues));
@@ -114,7 +104,6 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
   };
 
   const handleEvaluation = async () => {
-    if (!featureEnabled('evaluation')) return;
     setEvaluation({ loading: true, error: '', result: null });
     try {
       const response = await callAi(settings, buildAccountReviewMessages(state, metrics));
@@ -130,8 +119,36 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
     }
   };
 
-  const canRunConsistency = featureEnabled('consistency') && !configProblem && (entries.length > 0 || accounts.length > 0);
-  const canRunEvaluation = featureEnabled('evaluation') && !configProblem && metrics.accounts.length > 0;
+  const requestConsistency = () => {
+    if (!settings.aiConsistencyConsent) {
+      setConsentTarget('consistency');
+      return;
+    }
+    void handleConsistency();
+  };
+
+  const requestEvaluation = () => {
+    if (!settings.aiEvaluationConsent) {
+      setConsentTarget('evaluation');
+      return;
+    }
+    void handleEvaluation();
+  };
+
+  const confirmConsent = (dontShowAgain: boolean) => {
+    const target = consentTarget;
+    setConsentTarget(null);
+    if (!target) return;
+    if (dontShowAgain) {
+      if (target === 'consistency') store.updateSettings({ aiConsistencyConsent: true });
+      else store.updateSettings({ aiEvaluationConsent: true });
+    }
+    if (target === 'consistency') void handleConsistency();
+    else void handleEvaluation();
+  };
+
+  const canRunConsistency = !configProblem && (entries.length > 0 || accounts.length > 0);
+  const canRunEvaluation = !configProblem && metrics.accounts.length > 0;
   const savingsLabel = metrics.savingsRate === null ? t('ai.notAvailable') : `${metrics.savingsRate.toFixed(1)}%`;
 
   return (
@@ -242,41 +259,6 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
 
       <section className="card">
         <div className="card-head">
-          <h2>{t('ai.featuresTitle')}</h2>
-        </div>
-        <p className="hint-line">{t('ai.featuresIntro')}</p>
-        <div className="feature-toggles">
-          {FEATURE_OPTIONS.map((feature) => (
-            <div key={feature.value} className="feature-toggle">
-              <label className="toggle-row">
-                <span className="feature-label">
-                  <Icon name={feature.icon} size={18} />
-                  <span>
-                    <strong>{t(feature.titleKey)}</strong>
-                    <small>{t(feature.descKey)}</small>
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={featureEnabled(feature.value)}
-                  onChange={(event) => setFeature(feature.value, event.target.checked)}
-                />
-              </label>
-              {feature.value === 'receipt' && featureEnabled('receipt') && settings.aiProvider === 'free' && (
-                <p className="hint-line warning-text">
-                  <Icon name="warning" size={14} /> {t('ai.receiptFreeWarning')}
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-        <p className="hint-line">
-          <Icon name="info" size={14} /> {t('ai.featuresHint')}
-        </p>
-      </section>
-
-      <section className="card">
-        <div className="card-head">
           <h2>{t('issues.title')}</h2>
           <span className="badge">{localIssues.length}</span>
         </div>
@@ -292,18 +274,16 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
         {localIssues.length > 20 && (
           <p className="hint-line">{t('issues.moreCount', { count: localIssues.length - 20 })}</p>
         )}
-        {!featureEnabled('consistency') && (
-          <p className="hint-line">
-            <Icon name="info" size={14} /> {t('issues.aiToggleOff')}
-          </p>
-        )}
-        {featureEnabled('consistency') && configProblem && (
+        <p className="hint-line">
+          <Icon name="info" size={14} /> {t('issues.aiNotice')}
+        </p>
+        {configProblem && (
           <p className="hint-line">
             <Icon name="info" size={14} /> {t('issues.aiConfigMissing')}
           </p>
         )}
         <div className="data-actions">
-          <button type="button" className="btn btn-primary" disabled={!canRunConsistency || Boolean(consistency?.loading)} onClick={handleConsistency}>
+          <button type="button" className="btn btn-primary" disabled={!canRunConsistency || Boolean(consistency?.loading)} onClick={requestConsistency}>
             <Icon name="sparkles" size={18} /> {consistency?.loading ? t('ai.analyzing') : t('issues.aiAnalyze')}
           </button>
         </div>
@@ -356,18 +336,16 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
             <Icon name="info" size={14} /> {t('ai.evaluationNoAccounts')}
           </p>
         )}
-        {metrics.accounts.length > 0 && !featureEnabled('evaluation') && (
-          <p className="hint-line">
-            <Icon name="info" size={14} /> {t('ai.evaluationToggleOff')}
-          </p>
-        )}
-        {metrics.accounts.length > 0 && featureEnabled('evaluation') && configProblem && (
+        <p className="hint-line">
+          <Icon name="info" size={14} /> {t('ai.evaluationNotice')}
+        </p>
+        {metrics.accounts.length > 0 && configProblem && (
           <p className="hint-line">
             <Icon name="info" size={14} /> {t('ai.evaluationConfigMissing')}
           </p>
         )}
         <div className="data-actions">
-          <button type="button" className="btn btn-primary" disabled={!canRunEvaluation || Boolean(evaluation?.loading)} onClick={handleEvaluation}>
+          <button type="button" className="btn btn-primary" disabled={!canRunEvaluation || Boolean(evaluation?.loading)} onClick={requestEvaluation}>
             <Icon name="sparkles" size={18} /> {evaluation?.loading ? t('ai.analyzing') : t('ai.evaluationRun')}
           </button>
         </div>
@@ -422,6 +400,16 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
           </div>
         )}
       </section>
+
+      <ConsentDialog
+        open={consentTarget !== null}
+        title={t('consent.analysisTitle')}
+        message={t('consent.analysisMessage')}
+        checkboxLabel={t('consent.dontShowAgain')}
+        confirmLabel={t('consent.confirmAnalysis')}
+        onCancel={() => setConsentTarget(null)}
+        onConfirm={confirmConsent}
+      />
     </>
   );
 }

@@ -1,5 +1,6 @@
 import type { Account, Category, Entry, Tag } from '../types';
 import { formatMoney } from '../lib/currencies';
+import { feeModeOf } from '../lib/exchange';
 import { entryMainAmount } from '../lib/budgets';
 import { entryStatus } from '../lib/entryStatus';
 import { todayISO } from '../lib/date';
@@ -95,7 +96,7 @@ export function EntryRow({
         {entry.type === 'transfer' && (hasOp || fee > 0) && (
           <small>
             {formatMoney(opAmount ?? entry.amount, opCurrency ?? entry.currency)}
-            {fee > 0 ? ` + ${formatMoney(fee, opCurrency ?? entry.currency)} ${t('entry.feeWord')}` : ''}
+            {fee > 0 ? ` ${feeModeOf(entry) === 'deduct' ? '−' : '+'} ${formatMoney(fee, opCurrency ?? entry.currency)} ${t('entry.feeWord')}` : ''}
           </small>
         )}
         {entry.type === 'transfer' && toAccount && entry.toAmount !== undefined && toAccount.currency !== entry.currency && (

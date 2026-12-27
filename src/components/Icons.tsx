@@ -40,6 +40,7 @@ export type IconName =
   | 'receipt'
   | 'user'
   | 'lock'
+  | 'keyboard'
   | 'fingerprint';
 
 const PATHS: Record<IconName, string> = {
@@ -82,6 +83,7 @@ const PATHS: Record<IconName, string> = {
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2V3ZM9 8h6M9 12h6M9 16h4',
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20a7.5 7.5 0 0 1 15 0',
   lock: 'M6 10.5h12a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1ZM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14v3',
+  keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M17 10h.01M8 14h8',
   fingerprint: 'M7 8.5a6 6 0 0 1 10 4M5.5 12.5c0-1 .2-1.8.5-2.5M9 13a3 3 0 0 1 6 0c0 2.5-.5 4.5-1.5 6M12 13v3.5c0 1.5-.3 3-1 4.5M7.5 15.5c0 2-.5 3.5-1.5 4.5M15.5 19.5c.5-1 .8-2 1-3.5',
 };
 

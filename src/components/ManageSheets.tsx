@@ -68,6 +68,9 @@ export function AccountSheet({
   const [balanceText, setBalanceText] = useState('0');
   const [icon, setIcon] = useState('🏦');
   const [color, setColor] = useState(COLORS[1]);
+  const [closingDayText, setClosingDayText] = useState('');
+  const [dueDayText, setDueDayText] = useState('');
+  const [linkedAccountId, setLinkedAccountId] = useState('');
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -82,6 +85,9 @@ export function AccountSheet({
       setBalanceText(String(account.initialBalance).replace('.', ','));
       setIcon(account.icon);
       setColor(account.color);
+      setClosingDayText(account.statementClosingDay ? String(account.statementClosingDay) : '');
+      setDueDayText(account.paymentDueDay ? String(account.paymentDueDay) : '');
+      setLinkedAccountId(account.linkedAccountId ?? '');
     } else {
       setName('');
       setType('checking');
@@ -89,6 +95,9 @@ export function AccountSheet({
       setBalanceText('0');
       setIcon('🏦');
       setColor(COLORS[Math.floor(Math.random() * COLORS.length)]);
+      setClosingDayText('');
+      setDueDayText('');
+      setLinkedAccountId('');
     }
   }, [open, account, state.settings.mainCurrency]);
 
@@ -113,8 +122,16 @@ export function AccountSheet({
       setError(t('account.errorBalance'));
       return;
     }
-    saveAccount({
-      id: account?.id ?? uid('acc'),
+    const accountId = account?.id ?? uid('acc');
+    const parseDay = (value: string): number | null | undefined => {
+      const trimmed = value.trim();
+      if (!trimmed) return undefined;
+      const day = Number(trimmed);
+      if (!Number.isInteger(day) || day < 1 || day > 31) return null;
+      return day;
+    };
+    const payload: Account = {
+      id: accountId,
       name: cleanName,
       type,
       currency,
@@ -122,7 +139,30 @@ export function AccountSheet({
       color,
       icon,
       archived: account?.archived,
-    });
+    };
+    if (type === 'credit') {
+      const closingDay = parseDay(closingDayText);
+      if (closingDay === null) {
+        setError(t('account.errorClosingDay'));
+        return;
+      }
+      const dueDay = parseDay(dueDayText);
+      if (dueDay === null) {
+        setError(t('account.errorDueDay'));
+        return;
+      }
+      if (closingDay !== undefined) payload.statementClosingDay = closingDay;
+      if (dueDay !== undefined) payload.paymentDueDay = dueDay;
+      if (linkedAccountId) {
+        if (linkedAccountId === accountId) {
+          setError(t('account.errorLinkedSelf'));
+          return;
+        }
+        if (state.accounts.some((item) => item.id === linkedAccountId)) payload.linkedAccountId = linkedAccountId;
+      }
+      if (account?.lastScheduledInvoice) payload.lastScheduledInvoice = account.lastScheduledInvoice;
+    }
+    saveAccount(payload);
     notify(account ? t('account.updated') : t('account.created'));
     onClose();
   };
@@ -189,6 +229,51 @@ export function AccountSheet({
             <span>{t('account.initialBalance', { currency: currencyInfo(currency).code })}</span>
             <input className="text-input" inputMode="decimal" value={balanceText} onChange={(event) => setBalanceText(event.target.value)} placeholder={t('common.amountPlaceholder')} />
           </label>
+
+          {type === 'credit' && (
+            <div className="credit-card-settings">
+              <div className="section-mini-title">{t('account.creditTitle')}</div>
+              <p className="field-hint">{t('account.creditHint')}</p>
+              <div className="form-row">
+                <label className="labeled-input">
+                  <span>{t('account.closingDay')}</span>
+                  <input
+                    className="text-input"
+                    inputMode="numeric"
+                    value={closingDayText}
+                    onChange={(event) => setClosingDayText(event.target.value)}
+                    placeholder={t('account.closingDayPlaceholder')}
+                    maxLength={2}
+                  />
+                </label>
+                <label className="labeled-input">
+                  <span>{t('account.dueDay')}</span>
+                  <input
+                    className="text-input"
+                    inputMode="numeric"
+                    value={dueDayText}
+                    onChange={(event) => setDueDayText(event.target.value)}
+                    placeholder={t('account.dueDayPlaceholder')}
+                    maxLength={2}
+                  />
+                </label>
+              </div>
+              <label className="labeled-input">
+                <span>{t('account.linkedAccount')}</span>
+                <select className="text-input" value={linkedAccountId} onChange={(event) => setLinkedAccountId(event.target.value)}>
+                  <option value="">{t('account.linkedAccountNone')}</option>
+                  {state.accounts
+                    .filter((item) => item.id !== account?.id)
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <p className="field-hint">{t('account.linkedAccountHint')}</p>
+            </div>
+          )}
 
           <div className="labeled-input">
             <span>{t('account.icon')}</span>

@@ -165,6 +165,53 @@ export function ConfirmDialog({
   );
 }
 
+export function ConsentDialog({
+  open,
+  title,
+  message,
+  checkboxLabel,
+  confirmLabel,
+  cancelLabel,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  checkboxLabel: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  onConfirm: (dontShowAgain: boolean) => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  const [dontShow, setDontShow] = useState(false);
+  useEffect(() => {
+    if (open) setDontShow(false);
+  }, [open]);
+  if (!open) return null;
+  return (
+    <div className="sheet-backdrop center-dialog" onMouseDown={(event) => event.target === event.currentTarget && onCancel()}>
+      <section className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <h3>{title}</h3>
+        <p>{message}</p>
+        <label className="dialog-check">
+          <input type="checkbox" checked={dontShow} onChange={(event) => setDontShow(event.target.checked)} />
+          <span>{checkboxLabel}</span>
+        </label>
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            {cancelLabel ?? t('common.cancel')}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => onConfirm(dontShow)}>
+            {confirmLabel ?? t('common.confirm')}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export function AlertDialog({
   open,
   title,

@@ -12,7 +12,7 @@ export type RepeatFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 export type AiProvider = 'own' | 'free';
 
-export type AiFeature = 'receipt' | 'consistency' | 'evaluation';
+export type FeeMode = 'add' | 'deduct';
 
 export type StatementKind = 'bank' | 'credit';
 
@@ -25,6 +25,10 @@ export interface Account {
   color: string;
   icon: string;
   archived?: boolean;
+  statementClosingDay?: number;
+  paymentDueDay?: number;
+  linkedAccountId?: string;
+  lastScheduledInvoice?: string;
 }
 
 export interface Category {
@@ -58,6 +62,7 @@ export interface Entry {
   opCurrency?: string;
   opAmount?: number;
   fee?: number;
+  feeMode?: FeeMode;
   toCurrency?: string;
   toOpAmount?: number;
   rateDate?: string;
@@ -65,6 +70,10 @@ export interface Entry {
   recurringId?: string;
   receiptId?: string;
   importRef?: string;
+  installmentGroupId?: string;
+  installmentNumber?: number;
+  installmentCount?: number;
+  invoiceKey?: string;
   status?: EntryStatus;
   createdAt: number;
   updatedAt: number;
@@ -87,6 +96,7 @@ export interface Recurring {
   opCurrency?: string;
   opAmount?: number;
   fee?: number;
+  feeMode?: FeeMode;
   toCurrency?: string;
   toOpAmount?: number;
   accountId: string;
@@ -144,11 +154,14 @@ export interface Settings {
   ratesSource: string;
   theme: ThemeMode;
   language: Language;
+  virtualKeypad: boolean;
   driveClientId: string;
   driveAutoSync: boolean;
   driveLastSyncedAt: number | null;
   aiProvider: AiProvider;
-  aiFeatures: Record<AiFeature, boolean>;
+  aiReceiptConsent: boolean;
+  aiConsistencyConsent: boolean;
+  aiEvaluationConsent: boolean;
   aiOwnBaseUrl: string;
   aiOwnApiKey: string;
   aiOwnModel: string;

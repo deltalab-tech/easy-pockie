@@ -1,4 +1,4 @@
-import type { Account, AiProvider, AppState, Budget, Category, Entry, ImportRecord, Receipt, Recurring, Settings, Tag, ThemeMode } from '../types';
+import type { Account, AiProvider, AppState, Budget, Category, Entry, FeeMode, ImportRecord, Receipt, Recurring, Settings, Tag, ThemeMode } from '../types';
 import { DEFAULT_SETTINGS } from '../data/defaults';
 import { defaultRatesFor } from './currencies';
 import { normalizeEntryStatus } from './entryStatus';
@@ -37,7 +37,6 @@ export function sanitizeSettings(raw: unknown): Settings {
   const migrateGemini = legacyGemini && legacyGeminiKey.length > 0;
   const aiProvider: AiProvider =
     raw.aiProvider === 'own' || raw.aiProvider === 'free' ? raw.aiProvider : migrateGemini ? 'own' : base.aiProvider;
-  const features = isRecord(raw.aiFeatures) ? raw.aiFeatures : {};
   const lockPinHash = typeof raw.appLockPinHash === 'string' ? raw.appLockPinHash.slice(0, 200) : '';
   const lockPinSalt = typeof raw.appLockPinSalt === 'string' ? raw.appLockPinSalt.slice(0, 100) : '';
   const appLockEnabled = raw.appLockEnabled === true && lockPinHash.length > 0 && lockPinSalt.length > 0;
@@ -53,15 +52,14 @@ export function sanitizeSettings(raw: unknown): Settings {
     ratesSource,
     theme,
     language: normalizeLanguage(raw.language),
+    virtualKeypad: raw.virtualKeypad !== false,
     driveClientId: typeof raw.driveClientId === 'string' ? raw.driveClientId.trim().slice(0, 200) : '',
     driveAutoSync: raw.driveAutoSync !== false,
     driveLastSyncedAt: lastSynced,
     aiProvider,
-    aiFeatures: {
-      receipt: features.receipt === true,
-      consistency: features.consistency === true,
-      evaluation: features.evaluation === true,
-    },
+    aiReceiptConsent: raw.aiReceiptConsent === true,
+    aiConsistencyConsent: raw.aiConsistencyConsent === true,
+    aiEvaluationConsent: raw.aiEvaluationConsent === true,
     aiOwnBaseUrl: migrateGemini ? GEMINI_OPENAI_COMPAT_URL : text(raw.aiOwnBaseUrl, 300),
     aiOwnApiKey: migrateGemini ? legacyGeminiKey : text(raw.aiOwnApiKey, 500),
     aiOwnModel: migrateGemini ? legacyGeminiModel || 'gemini-2.0-flash' : text(raw.aiOwnModel, 120),
@@ -81,10 +79,14 @@ function positiveFinite(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-function sanitizeOperationFields(target: { opCurrency?: string; opAmount?: number; fee?: number; toCurrency?: string; toOpAmount?: number }, record: Record<string, unknown>): void {
+function sanitizeOperationFields(
+  target: { opCurrency?: string; opAmount?: number; fee?: number; feeMode?: FeeMode; toCurrency?: string; toOpAmount?: number },
+  record: Record<string, unknown>,
+): void {
   const opCurrency = typeof record.opCurrency === 'string' && CURRENCY_CODE_RE.test(record.opCurrency) ? record.opCurrency : undefined;
   const opAmount = positiveFinite(record.opAmount);
   const fee = positiveFinite(record.fee);
+  const feeMode: FeeMode | undefined = record.feeMode === 'add' || record.feeMode === 'deduct' ? record.feeMode : undefined;
   const toCurrency = typeof record.toCurrency === 'string' && CURRENCY_CODE_RE.test(record.toCurrency) ? record.toCurrency : undefined;
   const toOpAmount = positiveFinite(record.toOpAmount);
   if (opCurrency) target.opCurrency = opCurrency;
@@ -93,10 +95,16 @@ function sanitizeOperationFields(target: { opCurrency?: string; opAmount?: numbe
   else delete target.opAmount;
   if (fee !== undefined) target.fee = fee;
   else delete target.fee;
+  if (feeMode) target.feeMode = feeMode;
+  else delete target.feeMode;
   if (toCurrency) target.toCurrency = toCurrency;
   else delete target.toCurrency;
   if (toOpAmount !== undefined) target.toOpAmount = toOpAmount;
   else delete target.toOpAmount;
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
 function sanitizeEntry(entry: unknown): Entry {
@@ -109,6 +117,62 @@ function sanitizeEntry(entry: unknown): Entry {
   else delete next.rateDate;
   if (rateSource) next.rateSource = rateSource;
   else delete next.rateSource;
+  const installmentGroupId =
+    typeof entry.installmentGroupId === 'string' && entry.installmentGroupId.trim() ? entry.installmentGroupId.trim().slice(0, 100) : undefined;
+  const installmentNumber = positiveInteger(entry.installmentNumber);
+  const installmentCount = positiveInteger(entry.installmentCount);
+  const validInstallments =
+    installmentGroupId !== undefined &&
+    installmentNumber !== undefined &&
+    installmentCount !== undefined &&
+    installmentCount >= 2 &&
+    installmentNumber <= installmentCount;
+  if (validInstallments) {
+    next.installmentGroupId = installmentGroupId;
+    next.installmentNumber = installmentNumber;
+    next.installmentCount = installmentCount;
+  } else {
+    delete next.installmentGroupId;
+    delete next.installmentNumber;
+    delete next.installmentCount;
+  }
+  const invoiceKey = typeof entry.invoiceKey === 'string' && entry.invoiceKey.trim() ? entry.invoiceKey.trim().slice(0, 160) : undefined;
+  if (invoiceKey) next.invoiceKey = invoiceKey;
+  else delete next.invoiceKey;
+  return next;
+}
+
+function sanitizeAccount(account: unknown): Account {
+  if (!isRecord(account)) return account as Account;
+  const next: Account = { ...(account as unknown as Account) };
+  const validDay = (value: unknown): number | undefined => {
+    const day = positiveInteger(value);
+    return day !== undefined && day <= 31 ? day : undefined;
+  };
+  if (next.type === 'credit') {
+    const closing = validDay(account.statementClosingDay);
+    const due = validDay(account.paymentDueDay);
+    const linked = typeof account.linkedAccountId === 'string' && account.linkedAccountId.trim() && account.linkedAccountId !== next.id
+      ? account.linkedAccountId.trim().slice(0, 100)
+      : undefined;
+    if (closing !== undefined) next.statementClosingDay = closing;
+    else delete next.statementClosingDay;
+    if (due !== undefined) next.paymentDueDay = due;
+    else delete next.paymentDueDay;
+    if (linked) next.linkedAccountId = linked;
+    else delete next.linkedAccountId;
+    const lastScheduled =
+      typeof account.lastScheduledInvoice === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(account.lastScheduledInvoice)
+        ? account.lastScheduledInvoice
+        : undefined;
+    if (lastScheduled) next.lastScheduledInvoice = lastScheduled;
+    else delete next.lastScheduledInvoice;
+  } else {
+    delete next.statementClosingDay;
+    delete next.paymentDueDay;
+    delete next.linkedAccountId;
+    delete next.lastScheduledInvoice;
+  }
   return next;
 }
 
@@ -134,7 +198,7 @@ export function sanitizeState(raw: unknown): AppState | null {
   return {
     version: 1,
     settings,
-    accounts: raw.accounts as Account[],
+    accounts: raw.accounts.map((account) => sanitizeAccount(account)),
     categories: raw.categories as Category[],
     tags: Array.isArray(raw.tags) ? (raw.tags as Tag[]) : [],
     entries: raw.entries.map((entry) => sanitizeEntry(entry)),

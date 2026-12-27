@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import type { Entry, EntryStatus, EntryType, Receipt, ReceiptItem, RepeatFrequency, Recurring } from '../types';
+import type { Entry, EntryStatus, EntryType, FeeMode, Receipt, ReceiptItem, RepeatFrequency, Recurring } from '../types';
 import { useStore } from '../store';
 import { COLORS } from '../data/defaults';
 import { evaluateExpression, formatExpressionNumber, normalizeExpressionInput, parseAmountInput, pressKeyAt } from '../lib/math';
@@ -8,7 +8,8 @@ import { CURRENCIES, currencyInfo, currencyName, formatMoney, formatNumber, roun
 import { anchorDayOf } from '../lib/recurring';
 import { entryStatus } from '../lib/entryStatus';
 import { uid } from '../lib/stats';
-import { convertCurrency, rateOrOne, transferAmounts } from '../lib/exchange';
+import { convertCurrency, feeModeOf, rateOrOne, transferAmounts } from '../lib/exchange';
+import { buildInstallmentEntries, MAX_INSTALLMENTS, splitInstallmentAmounts } from '../lib/installments';
 import { resolveDatedRates } from '../lib/rates';
 import { aiConfigProblem, callAi, aiErrorText } from '../lib/ai';
 import { buildReceiptMessages, parseReceiptDraft } from '../lib/receipt';
@@ -16,7 +17,7 @@ import { guessCategoryId } from '../lib/categorize';
 import { compressReceiptImage } from '../lib/receiptImage';
 import { useT, type MessageKey } from '../lib/i18n';
 import { Icon } from './Icons';
-import { AlertDialog, ConfirmDialog, OptionSheet, Sheet } from './Sheet';
+import { AlertDialog, ConfirmDialog, ConsentDialog, OptionSheet, Sheet } from './Sheet';
 
 interface AttachedReceipt {
   id: string | null;
@@ -46,8 +47,6 @@ const KEYPAD_KEYS: Array<{ key: string; label?: string; className?: string; span
   { key: '2' },
   { key: '3' },
   { key: '=', className: 'key-fn' },
-  { key: '0', span: 2 },
-  { key: '.' },
 ];
 
 const REPEAT_OPTIONS: Array<{ value: 'none' | RepeatFrequency; labelKey: MessageKey }> = [
@@ -70,6 +69,7 @@ interface EditSnapshot {
   opAmount: number;
   opCurrency: string;
   fee: number;
+  feeMode: FeeMode;
   accountId: string;
   toAccountId: string;
   toCurrency: string;
@@ -150,6 +150,10 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const [opCurrencyTouched, setOpCurrencyTouched] = useState(false);
   const [toCurrencyTouched, setToCurrencyTouched] = useState(false);
   const [feeText, setFeeText] = useState('');
+  const [feeMode, setFeeMode] = useState<FeeMode>('add');
+  const [keypadHidden, setKeypadHidden] = useState(false);
+  const [installmentCount, setInstallmentCount] = useState(1);
+  const [receiptConsentTarget, setReceiptConsentTarget] = useState<'camera' | 'gallery' | null>(null);
   const [datedRates, setDatedRates] = useState<DatedRatesState>(() => ({
     rates: settings.rates,
     quoteDate: todayISO(),
@@ -172,6 +176,9 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     setReceiptAiNotice(null);
     setReceiptProcessing(false);
     setRemovedReceiptId(null);
+    setKeypadHidden(false);
+    setInstallmentCount(1);
+    setReceiptConsentTarget(null);
     amountSelectionRef.current = null;
     pendingAmountCaretRef.current = null;
     setShowMore(false);
@@ -196,11 +203,14 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       setOpCurrencyTouched(true);
       setToCurrencyTouched(true);
       setFeeText(entryFee > 0 ? formatExpressionNumber(entryFee) : '');
+      const entryFeeMode = feeModeOf(entry);
+      setFeeMode(entryFeeMode);
       editSnapshotRef.current = {
         type: entry.type,
         opAmount: entryOpAmount,
         opCurrency: entryOpCurrency,
         fee: entryFee,
+        feeMode: entryFeeMode,
         accountId: entry.accountId,
         toAccountId: entry.toAccountId ?? '',
         toCurrency: entryToCurrency,
@@ -245,6 +255,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     setOpCurrencyTouched(false);
     setToCurrencyTouched(false);
     setFeeText('');
+    setFeeMode('add');
     setCategoryId(defaultCategory?.id ?? '');
     setDate(initialDate ?? today);
     setStatus('confirmed');
@@ -324,6 +335,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
           opAmount: amountValue,
           opCurrency: resolvedOpCurrency,
           fee: feeValue,
+          feeMode,
           fromCurrency: entryCurrency,
           toCurrency: resolvedToCurrency,
           toAccountCurrency: toAccount.currency,
@@ -331,6 +343,11 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         })
       : null;
   const transferMainAmount = transferPreview ? transferPreview.debit * rateOrOne(activeRates, entryCurrency) : null;
+  const showInstallments = !entry && type === 'expense' && fromAccount?.type === 'credit';
+  const installmentTotal =
+    showInstallments && amountValue !== null ? convertCurrency(amountValue, resolvedOpCurrency, entryCurrency, activeRates) : null;
+  const installmentPreview =
+    installmentTotal !== null && installmentCount > 1 ? splitInstallmentAmounts(installmentTotal, installmentCount, entryCurrency)[0] : null;
   const availableCurrencies = useMemo(() => {
     const codes = new Set<string>([mainCurrency, ...settings.enabledCurrencies, entryCurrency, resolvedOpCurrency, resolvedToCurrency]);
     if (toAccount) codes.add(toAccount.currency);
@@ -482,18 +499,22 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     }
   };
 
+  const openReceiptPicker = (target: 'camera' | 'gallery') => {
+    if (target === 'camera') cameraInputRef.current?.click();
+    else galleryInputRef.current?.click();
+  };
+
   const requestReceiptImage = (target: 'camera' | 'gallery') => {
-    if (!settings.aiFeatures.receipt) {
-      setReceiptAiNotice(t('receipt.aiRequired'));
-      return;
-    }
     const problem = aiConfigProblem(settings);
     if (problem) {
       setReceiptAiNotice(problem);
       return;
     }
-    if (target === 'camera') cameraInputRef.current?.click();
-    else galleryInputRef.current?.click();
+    if (!settings.aiReceiptConsent) {
+      setReceiptConsentTarget(target);
+      return;
+    }
+    openReceiptPicker(target);
   };
 
   const addNewTag = () => {
@@ -516,10 +537,6 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
 
   const handleReceiptFile = async (file: File) => {
     setReceiptError('');
-    if (!settings.aiFeatures.receipt) {
-      setReceiptAiNotice(t('receipt.aiRequired'));
-      return;
-    }
     const problem = aiConfigProblem(settings);
     if (problem) {
       setReceiptAiNotice(problem);
@@ -612,6 +629,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       setError(t('entrySheet.errorFee'));
       return;
     }
+    const effectiveFeeMode: FeeMode = type === 'transfer' ? feeMode : 'add';
     const snapshot = editSnapshotRef.current;
     const untouched = Boolean(
       entry &&
@@ -623,7 +641,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         snapshot.opCurrency === resolvedOpCurrency &&
         snapshot.toCurrency === resolvedToCurrency &&
         snapshot.opAmount === value &&
-        snapshot.fee === fee,
+        snapshot.fee === fee &&
+        snapshot.feeMode === feeMode,
     );
     if (!untouched && datedRates.loading && date < today && needsDatedRates) {
       setError(t('entrySheet.ratesLoading', { date: formatDateShort(date) }));
@@ -637,6 +656,10 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       (type === 'transfer' ? `${fromAccount.name} → ${toAccount?.name ?? ''}` : category?.name ?? (type === 'income' ? t('type.income') : t('type.expense')));
     const baseTags = selectedTags.filter((id) => allTags.some((tag) => tag.id === id));
     const nextStatus: EntryStatus = date > today ? 'pending' : status;
+    const effectiveInstallments =
+      !entry && type === 'expense' && fromAccount.type === 'credit' && repeat === 'none'
+        ? Math.max(1, Math.min(MAX_INSTALLMENTS, Math.floor(installmentCount) || 1))
+        : 1;
 
     const nextEntry: Entry = {
       id: entry?.id ?? uid('entry'),
@@ -655,6 +678,11 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     };
     if (location.trim()) nextEntry.location = location.trim();
     if (entry?.recurringId) nextEntry.recurringId = entry.recurringId;
+    if (entry?.installmentGroupId && entry.installmentNumber && entry.installmentCount) {
+      nextEntry.installmentGroupId = entry.installmentGroupId;
+      nextEntry.installmentNumber = entry.installmentNumber;
+      nextEntry.installmentCount = entry.installmentCount;
+    }
 
     if (untouched && entry) {
       nextEntry.amount = entry.amount;
@@ -663,6 +691,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       if (entry.opCurrency) nextEntry.opCurrency = entry.opCurrency;
       if (entry.opAmount !== undefined) nextEntry.opAmount = entry.opAmount;
       if (entry.fee !== undefined) nextEntry.fee = entry.fee;
+      if (entry.feeMode) nextEntry.feeMode = entry.feeMode;
       if (entry.toCurrency) nextEntry.toCurrency = entry.toCurrency;
       if (entry.toOpAmount !== undefined) nextEntry.toOpAmount = entry.toOpAmount;
       if (entry.rateDate) nextEntry.rateDate = entry.rateDate;
@@ -688,6 +717,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
           opAmount: value,
           opCurrency: resolvedOpCurrency,
           fee,
+          feeMode: effectiveFeeMode,
           fromCurrency: currency,
           toCurrency: resolvedToCurrency,
           toAccountCurrency: toAccount.currency,
@@ -699,11 +729,12 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         nextEntry.toOpAmount = amounts.toOpAmount;
         nextEntry.amount = amounts.debit;
         if (fee > 0) nextEntry.fee = fee;
+        if (fee > 0 || effectiveFeeMode === 'deduct') nextEntry.feeMode = effectiveFeeMode;
       }
     }
 
     let receiptToSave: Receipt | null = null;
-    if (receipt) {
+    if (receipt && effectiveInstallments === 1) {
       const receiptId = receipt.id ?? uid('receipt');
       const totalInReceiptCurrency =
         receipt.currency === resolvedOpCurrency ? value : convertCurrency(value, resolvedOpCurrency, receipt.currency, activeRates);
@@ -728,8 +759,23 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       nextEntry.receiptId = receiptId;
     }
 
+    const entriesToSave: Entry[] =
+      effectiveInstallments > 1
+        ? buildInstallmentEntries({
+            template: nextEntry,
+            total: nextEntry.amount,
+            description: finalDescription,
+            firstDate: date,
+            count: effectiveInstallments,
+            today,
+            now,
+            opTotal: nextEntry.opAmount,
+            opCurrency: nextEntry.opCurrency,
+          })
+        : [nextEntry];
+
     const finalizeSavedEntry = () => {
-      store.saveEntry(nextEntry);
+      for (const item of entriesToSave) store.saveEntry(item);
       if (receiptToSave) store.saveReceipt(receiptToSave);
       if (removedReceiptId && removedReceiptId !== receiptToSave?.id) store.deleteReceipt(removedReceiptId);
     };
@@ -764,6 +810,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       if (nextEntry.opCurrency) rec.opCurrency = nextEntry.opCurrency;
       if (nextEntry.opAmount !== undefined) rec.opAmount = nextEntry.opAmount;
       if (nextEntry.fee !== undefined) rec.fee = nextEntry.fee;
+      if (nextEntry.feeMode) rec.feeMode = nextEntry.feeMode;
       if (nextEntry.toCurrency) rec.toCurrency = nextEntry.toCurrency;
       if (nextEntry.toOpAmount !== undefined) rec.toOpAmount = nextEntry.toOpAmount;
       if (type === 'transfer' && toAccount) rec.toAccountId = toAccount.id;
@@ -784,11 +831,13 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         ? t('entrySheet.savedUpdated')
         : recurringCreated
           ? t('entrySheet.savedRecurring')
-          : type === 'income'
-            ? t('entrySheet.savedIncome')
-            : type === 'transfer'
-              ? t('entrySheet.savedTransfer')
-              : t('entrySheet.savedExpense'),
+          : effectiveInstallments > 1
+            ? t('entrySheet.savedInstallments', { count: effectiveInstallments })
+            : type === 'income'
+              ? t('entrySheet.savedIncome')
+              : type === 'transfer'
+                ? t('entrySheet.savedTransfer')
+                : t('entrySheet.savedExpense'),
     );
     onClose();
   };
@@ -954,18 +1003,31 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                 ) : null}
               </div>
               {type === 'transfer' ? (
-                <label className="labeled-input fee-field">
-                  <span>{t('entrySheet.feeLabel')}</span>
-                  <input
-                    className="text-input"
-                    inputMode="decimal"
-                    value={feeText}
-                    onChange={(event) => setFeeText(event.target.value)}
-                    placeholder={t('entrySheet.feePlaceholder')}
-                    aria-label={t('entrySheet.feeAria')}
-                  />
-                  <small className="field-hint">{t('entrySheet.feeHint', { currency: resolvedOpCurrency })}</small>
-                </label>
+                <>
+                  <label className="labeled-input fee-field">
+                    <span>{t('entrySheet.feeLabel')}</span>
+                    <input
+                      className="text-input"
+                      inputMode="decimal"
+                      value={feeText}
+                      onChange={(event) => setFeeText(event.target.value)}
+                      placeholder={t('entrySheet.feePlaceholder')}
+                      aria-label={t('entrySheet.feeAria')}
+                    />
+                    <small className="field-hint">{t('entrySheet.feeHint', { currency: resolvedOpCurrency })}</small>
+                  </label>
+                  <label className="toggle-row fee-mode-row">
+                    <span>
+                      <strong>{t('entrySheet.feeModeLabel')}</strong>
+                      <small>{t('entrySheet.feeModeHint')}</small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={feeMode === 'deduct'}
+                      onChange={(event) => setFeeMode(event.target.checked ? 'deduct' : 'add')}
+                    />
+                  </label>
+                </>
               ) : null}
 
               {type === 'transfer' && transferPreview && fromAccount && toAccount ? (
@@ -1161,9 +1223,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                       <Icon name="upload" size={16} /> {t('receipt.chooseImage')}
                     </button>
                   </div>
-                  <p className="field-hint">
-                    {settings.aiFeatures.receipt ? t('receipt.aiOnHint') : t('receipt.aiOffHint')} {t('receipt.attachHint')}
-                  </p>
+                  <p className="field-hint">{t('receipt.attachHint')}</p>
                 </>
               )}
               {receiptError && (
@@ -1283,6 +1343,34 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
               </div>
             )}
 
+            {showInstallments && repeat === 'none' && (
+              <div className="repeat-block installment-block">
+                <div className="section-mini-title">
+                  <Icon name="receipt" size={15} /> {t('entrySheet.installmentTitle')}
+                </div>
+                <label className="inline-number">
+                  {t('entrySheet.installmentCount')}
+                  <input
+                    type="number"
+                    min={1}
+                    max={MAX_INSTALLMENTS}
+                    value={installmentCount}
+                    onChange={(event) => {
+                      const next = Number(event.target.value);
+                      setInstallmentCount(Number.isFinite(next) ? Math.max(1, Math.min(MAX_INSTALLMENTS, Math.floor(next))) : 1);
+                    }}
+                    aria-label={t('entrySheet.installmentCountAria')}
+                  />
+                </label>
+                {installmentCount > 1 && installmentPreview !== null && (
+                  <p className="field-hint">
+                    {t('entrySheet.installmentPreview', { count: installmentCount, amount: formatMoney(installmentPreview, entryCurrency) })}
+                  </p>
+                )}
+                <p className="field-hint">{t('entrySheet.installmentHint')}</p>
+              </div>
+            )}
+
             {entry?.recurringId && (
               <p className="hint-line">
                 <Icon name="repeat" size={14} /> {t('entrySheet.recurringHint')}
@@ -1316,24 +1404,54 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
             )}
           </div>
 
-          <div className="keypad" role="group" aria-label={t('entrySheet.keypadAria')}>
-            {KEYPAD_KEYS.map((item) => (
+          {settings.virtualKeypad ? (
+            <div className={`keypad ${settings.virtualKeypad && keypadHidden ? 'keypad-collapsed' : ''}`} role="group" aria-label={t('entrySheet.keypadAria')}>
+              {!keypadHidden &&
+                KEYPAD_KEYS.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className={`key ${item.className ?? ''}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => handleKey(item.key)}
+                  >
+                    {item.label ?? item.key}
+                  </button>
+                ))}
               <button
-                key={item.key}
                 type="button"
-                className={`key ${item.className ?? ''}`}
-                style={item.span ? { gridColumn: `span ${item.span}` } : undefined}
+                className="key key-fn key-toggle"
+                aria-label={keypadHidden ? t('entrySheet.keypadShow') : t('entrySheet.keypadHide')}
+                title={keypadHidden ? t('entrySheet.keypadShow') : t('entrySheet.keypadHide')}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => handleKey(item.key)}
+                onClick={() => setKeypadHidden((value) => !value)}
               >
-                {item.label ?? item.key}
+                <Icon name="keyboard" size={18} />
+                <Icon name={keypadHidden ? 'arrowUp' : 'arrowDown'} size={12} />
               </button>
-            ))}
-            <button type="button" className="key key-save" onClick={handleSave}>
-              <Icon name="check" size={22} />
-              <span>{t('common.save')}</span>
-            </button>
-          </div>
+              {!keypadHidden && (
+                <>
+                  <button type="button" className="key" onMouseDown={(event) => event.preventDefault()} onClick={() => handleKey('0')}>
+                    0
+                  </button>
+                  <button type="button" className="key" onMouseDown={(event) => event.preventDefault()} onClick={() => handleKey('.')}>
+                    .
+                  </button>
+                </>
+              )}
+              <button type="button" className="key key-save" onClick={handleSave}>
+                <Icon name="check" size={22} />
+                <span>{t('common.save')}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="keypad keypad-native">
+              <button type="button" className="key key-save key-save-full" onClick={handleSave}>
+                <Icon name="check" size={22} />
+                <span>{t('common.save')}</span>
+              </button>
+            </div>
+          )}
         </div>
       </Sheet>
 
@@ -1372,9 +1490,25 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       />
       <AlertDialog
         open={receiptAiNotice !== null}
-        title={t('receipt.aiRequiredTitle')}
+        title={t('receipt.aiConfigTitle')}
         message={receiptAiNotice ?? ''}
         onClose={() => setReceiptAiNotice(null)}
+      />
+      <ConsentDialog
+        open={receiptConsentTarget !== null}
+        title={t('consent.receiptTitle')}
+        message={t('consent.receiptMessage', {
+          provider: settings.aiProvider === 'own' ? t('ai.providerOwn') : t('ai.providerFree'),
+        })}
+        checkboxLabel={t('consent.dontShowAgain')}
+        confirmLabel={t('consent.confirmReceipt')}
+        onCancel={() => setReceiptConsentTarget(null)}
+        onConfirm={(dontShowAgain) => {
+          if (dontShowAgain) store.updateSettings({ aiReceiptConsent: true });
+          const target = receiptConsentTarget;
+          setReceiptConsentTarget(null);
+          if (target) openReceiptPicker(target);
+        }}
       />
     </>
   );

@@ -1,4 +1,4 @@
-import type { Entry, Recurring } from '../types';
+import type { Entry, FeeMode, Recurring } from '../types';
 import { roundAmount } from './currencies';
 
 export function positiveRate(value: unknown): number | null {
@@ -21,6 +21,10 @@ export function feeOf(record: Pick<Entry | Recurring, 'fee'>): number {
   return positiveRate(record.fee) ?? 0;
 }
 
+export function feeModeOf(record: Pick<Entry | Recurring, 'feeMode'>): FeeMode {
+  return record.feeMode === 'deduct' ? 'deduct' : 'add';
+}
+
 export function convertCurrency(amount: number, fromCurrency: string, toCurrency: string, rates: Record<string, number>): number {
   if (fromCurrency === toCurrency) return roundAmount(amount, toCurrency);
   return roundAmount((amount * rateOrOne(rates, fromCurrency)) / rateOrOne(rates, toCurrency), toCurrency);
@@ -37,14 +41,18 @@ export function transferAmounts(params: {
   opAmount: number;
   opCurrency: string;
   fee?: number;
+  feeMode?: FeeMode;
   fromCurrency: string;
   toCurrency: string;
   toAccountCurrency: string;
   rates: Record<string, number>;
 }): TransferAmounts {
   const fee = Math.max(0, positiveRate(params.fee) ?? 0);
-  const debit = convertCurrency(params.opAmount + fee, params.opCurrency, params.fromCurrency, params.rates);
-  const toOpAmount = convertCurrency(params.opAmount, params.opCurrency, params.toCurrency, params.rates);
+  const mode: FeeMode = params.feeMode === 'deduct' ? 'deduct' : 'add';
+  const debitedOpAmount = mode === 'deduct' ? params.opAmount : params.opAmount + fee;
+  const receivedOpAmount = mode === 'deduct' ? Math.max(0, params.opAmount - fee) : params.opAmount;
+  const debit = convertCurrency(debitedOpAmount, params.opCurrency, params.fromCurrency, params.rates);
+  const toOpAmount = convertCurrency(receivedOpAmount, params.opCurrency, params.toCurrency, params.rates);
   const credit =
     params.toCurrency === params.toAccountCurrency
       ? toOpAmount

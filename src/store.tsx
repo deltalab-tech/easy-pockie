@@ -3,6 +3,7 @@ import type { Account, AppState, Budget, Category, Entry, EntryStatus, ImportRec
 import { createInitialState, defaultAccounts, localizeState, sampleState } from './data/defaults';
 import { defaultRatesFor, CURRENCIES, roundAmount, setBitcoinInSats } from './lib/currencies';
 import { advanceOccurrence, anchorDayOf, applyDueRecurring, createEntryFromRecurring } from './lib/recurring';
+import { applyDueCardInvoices } from './lib/creditCard';
 import { todayISO } from './lib/date';
 import { uid } from './lib/stats';
 import { buildRatesFromUsdQuotes, fetchYahooQuotes, mergeRates } from './lib/rates';
@@ -159,6 +160,12 @@ function makeDraft(lang: Language): AppState {
   const fresh = createInitialState(detectMainCurrency(), lang);
   fresh.settings.onboarded = false;
   return fresh;
+}
+
+function applyAutomations(state: AppState, today: string, now: number = Date.now()): { state: AppState; created: number } {
+  const recurring = applyDueRecurring(state, today, now);
+  const invoices = applyDueCardInvoices(recurring.state, today, now);
+  return { state: invoices.state, created: recurring.created + invoices.created };
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -365,7 +372,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         users = users.map((profile) => {
           if (profile.id !== activeId) return profile;
           const localized = localizeState(profile.state, nextLang);
-          return { ...profile, state: applyDueRecurring(localized, todayISO()).state };
+          return { ...profile, state: applyAutomations(localized, todayISO()).state };
         });
       }
     }
@@ -519,7 +526,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!id) return 0;
     const profile = profilesRef.current.find((item) => item.id === id);
     if (!profile) return 0;
-    const result = applyDueRecurring(profile.state, todayISO());
+    const result = applyAutomations(profile.state, todayISO());
     if (result.created > 0) {
       setProfiles((prev) => prev.map((item) => (item.id === id ? { ...item, state: result.state } : item)));
     }
@@ -642,7 +649,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const lang = target.state.settings.language;
           setLanguage(lang);
           const localized = localizeState(target.state, lang);
-          const withRecurring = applyDueRecurring(localized, todayISO()).state;
+          const withRecurring = applyAutomations(localized, todayISO()).state;
           setProfiles((prev) => prev.map((profile) => (profile.id === userId ? { ...profile, state: withRecurring } : profile)));
           releaseDriveSession();
         }
@@ -934,7 +941,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState((prev) => {
           const exists = prev.accounts.some((item) => item.id === account.id);
           const accounts = exists ? prev.accounts.map((item) => (item.id === account.id ? account : item)) : [...prev.accounts, account];
-          return { ...prev, accounts };
+          return applyDueCardInvoices({ ...prev, accounts }, todayISO()).state;
         });
       },
       deleteAccount: (id) => {
@@ -945,7 +952,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (used) return { ok: false, error: tr('store.accountHasEntries') };
         const referenced = current.recurring.some((rec) => rec.accountId === id || rec.toAccountId === id);
         if (referenced) return { ok: false, error: tr('store.accountInRecurring') };
-        setState((prev) => ({ ...prev, accounts: prev.accounts.filter((account) => account.id !== id) }));
+        setState((prev) => ({
+          ...prev,
+          accounts: prev.accounts
+            .filter((account) => account.id !== id)
+            .map((account) => {
+              if (account.linkedAccountId !== id) return account;
+              const next = { ...account };
+              delete next.linkedAccountId;
+              delete next.lastScheduledInvoice;
+              return next;
+            }),
+        }));
         return { ok: true };
       },
       saveCategory: (category) => {
@@ -1011,7 +1029,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (!rec || !rec.active) return prev;
           const today = todayISO();
           if (rec.nextDate <= today) {
-            const due = applyDueRecurring(prev, today);
+            const due = applyAutomations(prev, today);
             return due.created > 0 ? due.state : prev;
           }
           if (rec.endDate && rec.nextDate > rec.endDate) return prev;
