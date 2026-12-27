@@ -167,11 +167,10 @@ describe('user profiles storage', () => {
     expect(storage.keys()).toEqual([userStateKey('u-bruno')]);
   });
 
-  it('erases AI keys, Gemini credentials and Drive settings together with the profile', () => {
+  it('erases AI keys and Drive settings together with the profile', () => {
     const storage = new MemoryStorage();
     const ana = onboardedState('Ana');
     ana.settings.aiOwnApiKey = 'own-key';
-    ana.settings.aiGeminiApiKey = 'gemini-key';
     ana.settings.driveClientId = 'drive-client';
     ana.settings.driveLastSyncedAt = 12345;
     const bruno = onboardedState('Bruno');
@@ -190,7 +189,6 @@ describe('user profiles storage', () => {
     expect(loaded.activeUserId).toBeNull();
     const kept = loaded.users[0]?.state.settings;
     expect(kept?.aiOwnApiKey).toBe('bruno-key');
-    expect(kept?.aiGeminiApiKey).toBe('');
     expect(kept?.driveClientId).toBe('');
     expect(kept?.driveLastSyncedAt).toBeNull();
   });

@@ -164,3 +164,33 @@ export function ConfirmDialog({
     </div>
   );
 }
+
+export function AlertDialog({
+  open,
+  title,
+  message,
+  confirmLabel,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  onClose: () => void;
+}) {
+  const t = useT();
+  if (!open) return null;
+  return (
+    <div className="sheet-backdrop center-dialog" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="dialog" role="alertdialog" aria-modal="true" aria-label={title}>
+        <h3>{title}</h3>
+        <p>{message}</p>
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            {confirmLabel ?? t('common.ok')}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

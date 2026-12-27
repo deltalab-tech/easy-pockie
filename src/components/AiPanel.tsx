@@ -22,9 +22,8 @@ type TestState = { status: 'idle' | 'testing' | 'ok' | 'error'; message: string 
 type ConsistencyState = { loading: boolean; error: string; summary: string; issues: Issue[] };
 type EvaluationState = { loading: boolean; error: string; result: AccountEvaluation | null };
 
-const PROVIDER_OPTIONS: Array<{ value: AiProvider; titleKey: 'ai.providerOwn' | 'ai.providerGemini' | 'ai.providerFree'; descKey: 'ai.providerOwnDesc' | 'ai.providerGeminiDesc' | 'ai.providerFreeDesc'; icon: IconName }> = [
+const PROVIDER_OPTIONS: Array<{ value: AiProvider; titleKey: 'ai.providerOwn' | 'ai.providerFree'; descKey: 'ai.providerOwnDesc' | 'ai.providerFreeDesc'; icon: IconName }> = [
   { value: 'free', titleKey: 'ai.providerFree', descKey: 'ai.providerFreeDesc', icon: 'cloud' },
-  { value: 'gemini', titleKey: 'ai.providerGemini', descKey: 'ai.providerGeminiDesc', icon: 'sparkles' },
   { value: 'own', titleKey: 'ai.providerOwn', descKey: 'ai.providerOwnDesc', icon: 'settings' },
 ];
 
@@ -210,39 +209,6 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
                 />
               </label>
               <p className="hint-line">{t('ai.ownHint')}</p>
-            </>
-          )}
-          {settings.aiProvider === 'gemini' && (
-            <>
-              <label className="labeled-input">
-                <span>{t('ai.geminiApiKey')}</span>
-                <input
-                  className="text-input"
-                  type="password"
-                  value={settings.aiGeminiApiKey}
-                  onChange={(event) => store.updateSettings({ aiGeminiApiKey: event.target.value })}
-                  placeholder="AIza..."
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
-              <label className="labeled-input">
-                <span>{t('ai.geminiModel')}</span>
-                <input
-                  className="text-input"
-                  value={settings.aiGeminiModel}
-                  onChange={(event) => store.updateSettings({ aiGeminiModel: event.target.value })}
-                  placeholder="gemini-2.0-flash"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
-              <p className="hint-line">{t('ai.geminiHint')}</p>
-              <p className="hint-line">
-                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
-                  {t('ai.geminiKeyLink')}
-                </a>
-              </p>
             </>
           )}
           {settings.aiProvider === 'free' && (

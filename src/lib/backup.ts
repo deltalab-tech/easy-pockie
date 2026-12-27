@@ -11,7 +11,6 @@ export function buildBackupSnapshot(state: AppState, syncedAt?: number): AppStat
   if (syncedAt !== undefined) settings.driveLastSyncedAt = syncedAt;
   if (!keepKeys) {
     settings.aiOwnApiKey = '';
-    settings.aiGeminiApiKey = '';
   }
   return { ...state, settings };
 }
@@ -23,7 +22,6 @@ export function restoreBackupSecrets(incoming: AppState, current: AppState | nul
     settings: {
       ...incoming.settings,
       aiOwnApiKey: incoming.settings.aiOwnApiKey || current.settings.aiOwnApiKey,
-      aiGeminiApiKey: incoming.settings.aiGeminiApiKey || current.settings.aiGeminiApiKey,
       ...lockSettingsOf(current.settings),
     },
   };

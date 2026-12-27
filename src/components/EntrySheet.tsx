@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import type { Entry, EntryStatus, EntryType, Receipt, ReceiptItem, RepeatFrequency, Recurring } from '../types';
 import { useStore } from '../store';
 import { COLORS } from '../data/defaults';
-import { evaluateExpression, formatExpressionNumber, parseAmountInput, pressKey } from '../lib/math';
+import { evaluateExpression, formatExpressionNumber, normalizeExpressionInput, parseAmountInput, pressKeyAt } from '../lib/math';
 import { addDays, addMonthsClamped, formatDateShort, todayISO } from '../lib/date';
 import { CURRENCIES, currencyInfo, currencyName, formatMoney, formatNumber, roundAmount } from '../lib/currencies';
 import { anchorDayOf } from '../lib/recurring';
@@ -10,20 +10,19 @@ import { entryStatus } from '../lib/entryStatus';
 import { uid } from '../lib/stats';
 import { convertCurrency, rateOrOne, transferAmounts } from '../lib/exchange';
 import { resolveDatedRates } from '../lib/rates';
-import { callAi, aiErrorText } from '../lib/ai';
+import { aiConfigProblem, callAi, aiErrorText } from '../lib/ai';
 import { buildReceiptMessages, parseReceiptDraft } from '../lib/receipt';
 import { guessCategoryId } from '../lib/categorize';
 import { compressReceiptImage } from '../lib/receiptImage';
 import { useT, type MessageKey } from '../lib/i18n';
 import { Icon } from './Icons';
-import { ConfirmDialog, OptionSheet, Sheet } from './Sheet';
+import { AlertDialog, ConfirmDialog, OptionSheet, Sheet } from './Sheet';
 
 interface AttachedReceipt {
   id: string | null;
   merchant: string;
   notes: string;
   items: ReceiptItem[];
-  image: string;
   currency: string;
   total: number | null;
   source: 'ai' | 'manual';
@@ -114,6 +113,10 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const { settings, accounts, categories, tags: allTags, budgets, receipts } = state;
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
+  const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const amountSelectionRef = useRef<{ start: number; end: number } | null>(null);
+  const pendingAmountCaretRef = useRef<number | null>(null);
   const receiptsRef = useRef(receipts);
   receiptsRef.current = receipts;
 
@@ -141,6 +144,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const [removedReceiptId, setRemovedReceiptId] = useState<string | null>(null);
   const [receiptProcessing, setReceiptProcessing] = useState(false);
   const [receiptError, setReceiptError] = useState('');
+  const [receiptAiNotice, setReceiptAiNotice] = useState<string | null>(null);
   const [opCurrency, setOpCurrency] = useState('');
   const [toCurrency, setToCurrency] = useState('');
   const [opCurrencyTouched, setOpCurrencyTouched] = useState(false);
@@ -165,8 +169,11 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     if (!open) return;
     setError('');
     setReceiptError('');
+    setReceiptAiNotice(null);
     setReceiptProcessing(false);
     setRemovedReceiptId(null);
+    amountSelectionRef.current = null;
+    pendingAmountCaretRef.current = null;
     setShowMore(false);
     setNewTagMode(false);
     setNewTagName('');
@@ -214,7 +221,6 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
               merchant: linkedReceipt.merchant,
               notes: linkedReceipt.notes ?? '',
               items: linkedReceipt.items,
-              image: linkedReceipt.image ?? '',
               currency: linkedReceipt.currency,
               total: linkedReceipt.total,
               source: linkedReceipt.source,
@@ -307,6 +313,9 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   }, [open, date, today, mainCurrency, settings.rates, needsDatedRates, rateCodesKey]);
 
   const activeRates = datedRates.rates;
+  const rateDateISO = datedRates.quoteDate || today;
+  const rateDateText = formatDateShort(rateDateISO);
+  const relativeDate = date === today || date === yesterday || date === tomorrow;
   const accountAmount = amountValue !== null ? convertCurrency(amountValue, resolvedOpCurrency, entryCurrency, activeRates) : null;
   const mainAmount = accountAmount !== null ? accountAmount * rateOrOne(activeRates, entryCurrency) : null;
   const transferPreview =
@@ -396,7 +405,95 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
 
   const handleKey = (key: string) => {
     setError('');
-    setExpression((prev) => pressKey(prev, key));
+    const input = amountInputRef.current;
+    const active = input && document.activeElement === input;
+    const selection = active
+      ? { start: input.selectionStart ?? expression.length, end: input.selectionEnd ?? expression.length }
+      : amountSelectionRef.current;
+    const result = pressKeyAt(expression, key, selection);
+    amountSelectionRef.current = { start: result.caret, end: result.caret };
+    if (result.value !== expression) {
+      pendingAmountCaretRef.current = result.caret;
+      setExpression(result.value);
+    } else if (active) {
+      pendingAmountCaretRef.current = null;
+      try {
+        input.setSelectionRange(result.caret, result.caret);
+      } catch {
+        return;
+      }
+    }
+  };
+
+  useEffect(() => {
+    const pending = pendingAmountCaretRef.current;
+    if (pending === null) return;
+    pendingAmountCaretRef.current = null;
+    const input = amountInputRef.current;
+    if (!input) return;
+    const caret = Math.max(0, Math.min(input.value.length, pending));
+    if (document.activeElement === input) {
+      try {
+        input.setSelectionRange(caret, caret);
+      } catch {
+        return;
+      }
+    }
+    amountSelectionRef.current = { start: caret, end: caret };
+  }, [expression]);
+
+  const rememberAmountSelection = (input: HTMLInputElement) => {
+    amountSelectionRef.current = {
+      start: input.selectionStart ?? input.value.length,
+      end: input.selectionEnd ?? input.value.length,
+    };
+  };
+
+  const handleAmountChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const raw = input.value;
+    const rawCaret = input.selectionStart ?? raw.length;
+    const normalized = normalizeExpressionInput(raw);
+    const caret = normalizeExpressionInput(raw.slice(0, rawCaret)).length;
+    input.value = normalized;
+    setError('');
+    setExpression(normalized);
+    amountSelectionRef.current = { start: caret, end: caret };
+    if (normalized === expression) {
+      pendingAmountCaretRef.current = null;
+      try {
+        input.setSelectionRange(caret, caret);
+      } catch {
+        return;
+      }
+    } else {
+      pendingAmountCaretRef.current = caret;
+    }
+  };
+
+  const openDatePicker = () => {
+    const input = dateInputRef.current;
+    if (!input) return;
+    try {
+      if (typeof input.showPicker === 'function') input.showPicker();
+      else input.focus();
+    } catch {
+      input.focus();
+    }
+  };
+
+  const requestReceiptImage = (target: 'camera' | 'gallery') => {
+    if (!settings.aiFeatures.receipt) {
+      setReceiptAiNotice(t('receipt.aiRequired'));
+      return;
+    }
+    const problem = aiConfigProblem(settings);
+    if (problem) {
+      setReceiptAiNotice(problem);
+      return;
+    }
+    if (target === 'camera') cameraInputRef.current?.click();
+    else galleryInputRef.current?.click();
   };
 
   const addNewTag = () => {
@@ -419,6 +516,15 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
 
   const handleReceiptFile = async (file: File) => {
     setReceiptError('');
+    if (!settings.aiFeatures.receipt) {
+      setReceiptAiNotice(t('receipt.aiRequired'));
+      return;
+    }
+    const problem = aiConfigProblem(settings);
+    if (problem) {
+      setReceiptAiNotice(problem);
+      return;
+    }
     if (!file.type.startsWith('image/')) {
       setReceiptError(t('receipt.invalidFile'));
       return;
@@ -426,26 +532,10 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     setReceiptProcessing(true);
     try {
       const image = await compressReceiptImage(file);
-      const manualReceipt: AttachedReceipt = {
-        id: null,
-        merchant: '',
-        notes: '',
-        items: [],
-        image,
-        currency: resolvedOpCurrency,
-        total: null,
-        source: 'manual',
-        createdAt: null,
-      };
-      if (!settings.aiFeatures.receipt) {
-        setReceipt(manualReceipt);
-        return;
-      }
       try {
         const response = await callAi(settings, buildReceiptMessages(image, resolvedOpCurrency));
         const draft = parseReceiptDraft(response, resolvedOpCurrency);
         if (!draft) {
-          setReceipt(manualReceipt);
           setReceiptError(t('receipt.aiParseError'));
           return;
         }
@@ -456,7 +546,6 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
           merchant: draft.merchant,
           notes: draft.notes ?? '',
           items: draft.items,
-          image,
           currency: draftCurrency,
           total: draftTotal,
           source: 'ai',
@@ -475,7 +564,6 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
           setExpression(formatExpressionNumber(draftTotal));
         }
       } catch (error) {
-        setReceipt(manualReceipt);
         setReceiptError(aiErrorText(error));
       }
     } catch {
@@ -588,7 +676,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       nextEntry.rate = rateOrOne(activeRates, currency);
       nextEntry.opCurrency = resolvedOpCurrency;
       nextEntry.opAmount = value;
-      nextEntry.rateDate = date < today ? datedRates.quoteDate || date : date;
+      nextEntry.rateDate = datedRates.quoteDate || date;
       nextEntry.rateSource =
         date < today && needsDatedRates
           ? datedRates.stale
@@ -636,7 +724,6 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         source: receipt.source,
         ...(receiptCategory ? { categoryId: receiptCategory } : {}),
         ...(receipt.notes.trim() ? { notes: receipt.notes.trim() } : {}),
-        ...(receipt.image ? { image: receipt.image } : {}),
       };
       nextEntry.receiptId = receiptId;
     }
@@ -750,9 +837,22 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
 
           <div className={`entry-amount ${type}`}>
             <span className="entry-currency">{resolvedOpCurrency}</span>
-            <div className={`entry-value ${exprClass} ${expression === '' ? 'placeholder' : ''}`} aria-live="polite">
-              {expression === '' ? formatMoney(0, resolvedOpCurrency) : expression.replace(/([+−×÷])/g, ' $1 ')}
-            </div>
+            <input
+              ref={amountInputRef}
+              type="text"
+              inputMode="decimal"
+              className={`entry-value entry-input ${exprClass}`}
+              value={expression}
+              placeholder={formatMoney(0, resolvedOpCurrency)}
+              onChange={handleAmountChange}
+              onSelect={(event) => rememberAmountSelection(event.currentTarget)}
+              onKeyUp={(event) => rememberAmountSelection(event.currentTarget)}
+              onClick={(event) => rememberAmountSelection(event.currentTarget)}
+              onFocus={(event) => rememberAmountSelection(event.currentTarget)}
+              aria-label={t('entrySheet.amountAria')}
+              autoComplete="off"
+              spellCheck={false}
+            />
             <div className="entry-amount-hint">
               {type === 'transfer' && fromAccount && toAccount ? (
                 transferPreview ? (
@@ -783,10 +883,23 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
               <button type="button" className={`field-chip ${date === tomorrow ? 'accent' : ''}`} onClick={() => setDate(tomorrow)}>
                 {t('date.tomorrow')}
               </button>
-              <label className="field-chip date-chip">
+              <label className={`field-chip date-chip ${relativeDate ? '' : 'accent'}`}>
                 <Icon name="calendar" size={16} />
-                <input type="date" value={date} onChange={(event) => setDate(event.target.value || today)} aria-label={t('entrySheet.dateAria')} />
-                <span>{date === today ? t('date.today') : date === yesterday ? t('date.yesterday') : date === tomorrow ? t('date.tomorrow') : formatDateShort(date)}</span>
+                <input
+                  ref={dateInputRef}
+                  type="date"
+                  value={date}
+                  onChange={(event) => setDate(event.target.value || today)}
+                  onClick={openDatePicker}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') openDatePicker();
+                  }}
+                  aria-label={`${t('entrySheet.dateAria')}: ${formatDateShort(date)}`}
+                />
+                <span>
+                  {t('entrySheet.dateLabel')}
+                  {relativeDate ? '' : ` · ${formatDateShort(date)}`}
+                </span>
               </label>
             </div>
             {date < today ? (
@@ -860,6 +973,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                   {t('entrySheet.debited', { amount: formatMoney(transferPreview.debit, entryCurrency) })}
                   {' → '}
                   {t('entrySheet.credited', { amount: formatMoney(transferPreview.credit, toAccount.currency) })}
+                  {' · '}
+                  {t('entrySheet.rateDateLabel', { date: rateDateText })}
                   {transferMainAmount !== null && entryCurrency !== mainCurrency ? (
                     <> · {t('entrySheet.convertedTo', { amount: formatMoney(transferMainAmount, mainCurrency) })}</>
                   ) : null}
@@ -883,6 +998,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                     rate: formatRateNumber(rateOrOne(activeRates, resolvedOpCurrency) / rateOrOne(activeRates, entryCurrency)),
                     to: entryCurrency,
                   })}
+                  {' · '}
+                  {t('entrySheet.rateDateLabel', { date: rateDateText })}
                   {mainAmount !== null && entryCurrency !== mainCurrency ? (
                     <> · {t('entrySheet.convertedTo', { amount: formatMoney(mainAmount, mainCurrency) })}</>
                   ) : null}
@@ -899,6 +1016,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                             rate: formatRateNumber(rateOrOne(activeRates, code) / rateOrOne(activeRates, mainCurrency)),
                             to: mainCurrency,
                           })}
+                          {` · ${rateDateText}`}
                         </span>
                       ))
                     : null}
@@ -1002,13 +1120,9 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
               {receipt ? (
                 <>
                   <div className="receipt-attached">
-                    {receipt.image ? (
-                      <img src={receipt.image} alt="" />
-                    ) : (
-                      <span className="avatar avatar-sm" aria-hidden="true">
-                        <Icon name="receipt" size={18} />
-                      </span>
-                    )}
+                    <span className="avatar avatar-sm" aria-hidden="true">
+                      <Icon name="receipt" size={18} />
+                    </span>
                     <span className="receipt-attached-info">
                       <strong>{receipt.merchant.trim() || description.trim() || category?.name || t('receipt.unnamed')}</strong>
                       <small>
@@ -1040,10 +1154,10 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
               ) : (
                 <>
                   <div className="receipt-actions">
-                    <button type="button" className="btn btn-ghost btn-sm" disabled={receiptProcessing} onClick={() => cameraInputRef.current?.click()}>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={receiptProcessing} onClick={() => requestReceiptImage('camera')}>
                       <Icon name="camera" size={16} /> {receiptProcessing ? t('receipt.processing') : t('receipt.capture')}
                     </button>
-                    <button type="button" className="btn btn-ghost btn-sm" disabled={receiptProcessing} onClick={() => galleryInputRef.current?.click()}>
+                    <button type="button" className="btn btn-ghost btn-sm" disabled={receiptProcessing} onClick={() => requestReceiptImage('gallery')}>
                       <Icon name="upload" size={16} /> {t('receipt.chooseImage')}
                     </button>
                   </div>
@@ -1209,6 +1323,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                 type="button"
                 className={`key ${item.className ?? ''}`}
                 style={item.span ? { gridColumn: `span ${item.span}` } : undefined}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => handleKey(item.key)}
               >
                 {item.label ?? item.key}
@@ -1254,6 +1369,12 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         danger
         onConfirm={handleDelete}
         onCancel={() => setConfirmDelete(false)}
+      />
+      <AlertDialog
+        open={receiptAiNotice !== null}
+        title={t('receipt.aiRequiredTitle')}
+        message={receiptAiNotice ?? ''}
+        onClose={() => setReceiptAiNotice(null)}
       />
     </>
   );

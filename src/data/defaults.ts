@@ -178,8 +178,6 @@ export function DEFAULT_SETTINGS(mainCurrency = 'BRL', lang: Language = getLangu
     aiOwnBaseUrl: '',
     aiOwnApiKey: '',
     aiOwnModel: '',
-    aiGeminiApiKey: '',
-    aiGeminiModel: 'gemini-2.0-flash',
     backupIncludeAiKeys: false,
     sampleDataActive: false,
     appLockEnabled: false,

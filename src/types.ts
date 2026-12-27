@@ -10,7 +10,7 @@ export type AccountType = 'cash' | 'checking' | 'savings' | 'credit' | 'investme
 
 export type RepeatFrequency = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
-export type AiProvider = 'own' | 'gemini' | 'free';
+export type AiProvider = 'own' | 'free';
 
 export type AiFeature = 'receipt' | 'consistency' | 'evaluation';
 
@@ -120,7 +120,6 @@ export interface Receipt {
   categoryId?: string;
   items: ReceiptItem[];
   notes?: string;
-  image?: string;
   source: 'ai' | 'manual';
 }
 
@@ -153,8 +152,6 @@ export interface Settings {
   aiOwnBaseUrl: string;
   aiOwnApiKey: string;
   aiOwnModel: string;
-  aiGeminiApiKey: string;
-  aiGeminiModel: string;
   backupIncludeAiKeys: boolean;
   sampleDataActive: boolean;
   appLockEnabled: boolean;

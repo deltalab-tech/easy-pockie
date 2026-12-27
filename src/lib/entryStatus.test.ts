@@ -36,8 +36,6 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     aiOwnBaseUrl: '',
     aiOwnApiKey: '',
     aiOwnModel: '',
-    aiGeminiApiKey: '',
-    aiGeminiModel: 'gemini-2.0-flash',
     backupIncludeAiKeys: false,
     sampleDataActive: false,
     appLockEnabled: false,

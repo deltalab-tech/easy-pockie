@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { evaluateExpression, formatExpressionNumber, parseAmountInput, pressKey } from './math';
+import { evaluateExpression, formatExpressionNumber, normalizeExpressionInput, parseAmountInput, pressKey, pressKeyAt } from './math';
 import { addDays, addMonthsClamped, addMonthsToKey, monthOf, todayISO, toISO } from './date';
 import { budgetSpent, budgetStatuses, categoryBreakdown, entryMainAmount, isBudgetActiveInMonth, leftToSpend, monthTotals } from './budgets';
 import { advanceOccurrence, anchorDayOf, applyDueRecurring, createEntryFromRecurring, dueDatesFor, frequencyLabel, upcomingOccurrences } from './recurring';
@@ -32,8 +32,6 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     aiOwnBaseUrl: '',
     aiOwnApiKey: '',
     aiOwnModel: '',
-    aiGeminiApiKey: '',
-    aiGeminiModel: 'gemini-2.0-flash',
     backupIncludeAiKeys: false,
     sampleDataActive: false,
     appLockEnabled: false,
@@ -118,6 +116,25 @@ describe('math keypad', () => {
     expect(parseAmountInput('abc')).toBeNaN();
     expect(parseAmountInput('')).toBeNaN();
     expect(parseAmountInput('-10')).toBeNaN();
+  });
+
+  it('edits expressions at the caret instead of always appending', () => {
+    expect(normalizeExpressionInput('1,5*2')).toBe('1.5×2');
+    expect(normalizeExpressionInput('R$ 12-3')).toBe('12−3');
+    expect(pressKeyAt('1234', '5', { start: 1, end: 1 })).toEqual({ value: '15234', caret: 2 });
+    expect(pressKeyAt('1234', '⌫', { start: 1, end: 1 })).toEqual({ value: '234', caret: 0 });
+    expect(pressKeyAt('1234', '⌫', { start: 1, end: 3 })).toEqual({ value: '14', caret: 1 });
+    expect(pressKeyAt('1234', '⌫', { start: 0, end: 0 })).toEqual({ value: '1234', caret: 0 });
+    expect(pressKeyAt('1+2', '3', { start: 2, end: 2 })).toEqual({ value: '1+32', caret: 3 });
+    expect(pressKeyAt('12', '+', { start: 0, end: 0 })).toEqual({ value: '12', caret: 0 });
+    expect(pressKeyAt('12', '+', { start: 2, end: 2 })).toEqual({ value: '12+', caret: 3 });
+    expect(pressKeyAt('12+', '-', { start: 3, end: 3 })).toEqual({ value: '12−', caret: 3 });
+    expect(pressKeyAt('12.34', '.', { start: 2, end: 2 })).toEqual({ value: '12.34', caret: 2 });
+    expect(pressKeyAt('12', '.', { start: 1, end: 1 })).toEqual({ value: '1.2', caret: 2 });
+    expect(pressKeyAt('1+', '.', { start: 2, end: 2 })).toEqual({ value: '1+0.', caret: 4 });
+    expect(pressKeyAt('5+0', '7', { start: 3, end: 3 })).toEqual({ value: '5+7', caret: 3 });
+    expect(pressKeyAt('2+3×4', '=', { start: 2, end: 2 })).toEqual({ value: '14', caret: 2 });
+    expect(pressKeyAt('1234', '9', { start: 1, end: 3 })).toEqual({ value: '194', caret: 2 });
   });
 });
 
@@ -667,6 +684,21 @@ describe('operation currency and dated conversion', () => {
     expect(invalid?.entries[0].fee).toBeUndefined();
     expect(invalid?.entries[0].rateDate).toBeUndefined();
     expect(invalid?.entries[0].rateSource).toBeUndefined();
+
+    const withReceipt = sanitizeState(
+      JSON.parse(
+        JSON.stringify({
+          ...base,
+          entries: [],
+          recurring: [],
+          receipts: [
+            { id: 'rc1', createdAt: 1, updatedAt: 1, merchant: 'Loja', date: '2026-03-10', total: 10, currency: 'BRL', items: [], image: 'data:image/jpeg;base64,abc', source: 'ai' },
+          ],
+        }),
+      ),
+    );
+    expect(withReceipt?.receipts[0]).toMatchObject({ id: 'rc1', merchant: 'Loja', source: 'ai' });
+    expect((withReceipt?.receipts[0] as unknown as Record<string, unknown>).image).toBeUndefined();
   });
 
   it('creates recurring entries with operation currency, fee and destination credit', () => {

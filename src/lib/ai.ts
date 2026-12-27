@@ -39,10 +39,6 @@ export function aiConfigProblem(settings: Settings): string | null {
     if (!settings.aiOwnBaseUrl.trim() || !settings.aiOwnModel.trim()) return tr('ai.errorOwnConfig');
     return null;
   }
-  if (settings.aiProvider === 'gemini') {
-    if (!settings.aiGeminiApiKey.trim() || !settings.aiGeminiModel.trim()) return tr('ai.errorGeminiConfig');
-    return null;
-  }
   return null;
 }
 
@@ -86,17 +82,6 @@ function extractOpenAi(data: unknown): string {
   return '';
 }
 
-function extractGemini(data: unknown): string {
-  const root = data as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-  return (root?.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? '').join('');
-}
-
-function splitDataUrl(dataUrl: string): { mimeType: string; data: string } {
-  const match = dataUrl.match(/^data:([^;]+);base64,(.*)$/s);
-  if (!match) return { mimeType: 'image/jpeg', data: dataUrl };
-  return { mimeType: match[1], data: match[2] };
-}
-
 function buildOwnRequest(settings: Settings, messages: AiMessage[]): BuiltRequest {
   const base = settings.aiOwnBaseUrl.trim().replace(/\/+$/, '');
   const url = /\/chat\/completions$/i.test(base) ? base : `${base}/chat/completions`;
@@ -115,42 +100,6 @@ function buildOwnRequest(settings: Settings, messages: AiMessage[]): BuiltReques
       }),
     },
     extract: extractOpenAi,
-  };
-}
-
-function buildGeminiRequest(settings: Settings, messages: AiMessage[]): BuiltRequest {
-  const model = settings.aiGeminiModel.trim().replace(/^models\//i, '');
-  const key = settings.aiGeminiApiKey.trim();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-  const systemText = messages
-    .filter((message) => message.role === 'system')
-    .map((message) => message.text)
-    .join('\n\n');
-  const contents = messages
-    .filter((message) => message.role !== 'system')
-    .map((message) => ({
-      role: message.role === 'assistant' ? 'model' : 'user',
-      parts: [
-        { text: message.text },
-        ...(message.images ?? []).map((image) => {
-          const { mimeType, data } = splitDataUrl(image);
-          return { inlineData: { mimeType, data } };
-        }),
-      ],
-    }));
-  const body: Record<string, unknown> = {
-    contents,
-    generationConfig: { temperature: 0.2 },
-  };
-  if (systemText) body.systemInstruction = { parts: [{ text: systemText }] };
-  return {
-    url,
-    init: {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    },
-    extract: extractGemini,
   };
 }
 
@@ -330,7 +279,6 @@ export async function callAi(settings: Settings, messages: AiMessage[], options:
   if (problem) throw new AiError('missingConfig', problem);
   const fetcher = options.fetcher ?? fetch;
   if (settings.aiProvider === 'own') return executeRequest(buildOwnRequest(settings, messages), fetcher, options);
-  if (settings.aiProvider === 'gemini') return executeRequest(buildGeminiRequest(settings, messages), fetcher, options);
   const requests = buildFreeRequests(messages);
   const budget = options.timeoutMs ?? FREE_BUDGET_MS;
   const startedAt = Date.now();

@@ -46,6 +46,7 @@ import {
   saveDriveSession,
   type DriveStorage,
 } from './drive';
+import { sanitizeSettings } from './state';
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
   return {
@@ -348,10 +349,20 @@ describe('AI parsing and configuration', () => {
     expect(
       aiConfigProblem(makeSettings({ aiProvider: 'own', aiOwnBaseUrl: 'https://api.openai.com/v1', aiOwnModel: 'gpt-4o-mini' })),
     ).toBeNull();
-    expect(aiConfigProblem(makeSettings({ aiProvider: 'gemini' }))).not.toBeNull();
-    expect(
-      aiConfigProblem(makeSettings({ aiProvider: 'gemini', aiGeminiApiKey: 'key', aiGeminiModel: 'gemini-2.0-flash' })),
-    ).toBeNull();
+  });
+
+  it('migrates the removed Gemini option to a custom API or free mode', () => {
+    const legacy = { ...makeSettings(), aiProvider: 'gemini', aiGeminiApiKey: 'legacy-key', aiGeminiModel: 'gemini-2.5-flash' };
+    const migrated = sanitizeSettings(legacy);
+    expect(migrated.aiProvider).toBe('own');
+    expect(migrated.aiOwnBaseUrl).toBe('https://generativelanguage.googleapis.com/v1beta/openai');
+    expect(migrated.aiOwnApiKey).toBe('legacy-key');
+    expect(migrated.aiOwnModel).toBe('gemini-2.5-flash');
+    expect('aiGeminiApiKey' in migrated).toBe(false);
+    expect('aiGeminiModel' in migrated).toBe(false);
+    const withoutKey = sanitizeSettings({ ...legacy, aiGeminiApiKey: '' });
+    expect(withoutKey.aiProvider).toBe('free');
+    expect(withoutKey.aiOwnApiKey).toBe('');
   });
 
   it('parses receipt drafts with localized numbers and defaults', () => {
@@ -439,7 +450,6 @@ describe('inconsistency detection and account evaluation', () => {
       receipts: [
         {
           id: 'r1',
-          image: 'data:image/jpeg;base64,abc',
           merchant: 'Mercado',
           date: today,
           total: 50,

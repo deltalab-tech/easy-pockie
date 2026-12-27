@@ -5,34 +5,76 @@ export function isOperatorKey(key: string): boolean {
   return key in KEY_OPERATOR_MAP;
 }
 
-export function pressKey(expression: string, key: string): string {
-  if (key === 'C') return '';
-  if (key === '⌫') return expression.slice(0, -1);
+export interface TextSelection {
+  start: number;
+  end: number;
+}
+
+export function normalizeExpressionInput(raw: string): string {
+  return raw
+    .replace(/,/g, '.')
+    .replace(/\*/g, '×')
+    .replace(/\//g, '÷')
+    .replace(/-/g, '−')
+    .replace(/[^0-9.+−×÷]/g, '');
+}
+
+export function pressKeyAt(expression: string, key: string, selection?: TextSelection | null): { value: string; caret: number } {
+  const length = expression.length;
+  let start = selection ? Math.max(0, Math.min(length, selection.start)) : length;
+  let end = selection ? Math.max(0, Math.min(length, selection.end)) : length;
+  if (start > end) [start, end] = [end, start];
+  const before = expression.slice(0, start);
+  const after = expression.slice(end);
+  if (key === 'C') return { value: '', caret: 0 };
+  if (key === '⌫') {
+    if (start !== end) return { value: before + after, caret: start };
+    if (start === 0) return { value: expression, caret: 0 };
+    return { value: expression.slice(0, start - 1) + after, caret: start - 1 };
+  }
   if (key === '=') {
     const value = evaluateExpression(expression);
-    if (value === null) return expression;
-    return formatExpressionNumber(value);
+    if (value === null) return { value: expression, caret: end };
+    const formatted = formatExpressionNumber(value);
+    return { value: formatted, caret: formatted.length };
   }
   if (isOperatorKey(key)) {
     const op = KEY_OPERATOR_MAP[key];
-    if (expression === '') return '';
-    const last = expression.slice(-1);
-    if (OPERATORS.includes(last)) return expression.slice(0, -1) + op;
-    if (last === '.') return expression.slice(0, -1) + op;
-    return expression + op;
+    if (expression === '' || (before === '' && start === end)) return { value: expression, caret: end };
+    if (start !== end) return { value: before + op + after, caret: start + op.length };
+    const last = before.slice(-1);
+    if (OPERATORS.includes(last) || last === '.') {
+      return { value: before.slice(0, -1) + op + after, caret: start };
+    }
+    return { value: before + op + after, caret: start + op.length };
   }
   if (key === '.') {
-    const lastNumber = expression.split(/[+−×÷]/).pop() ?? '';
-    if (lastNumber.includes('.')) return expression;
-    if (lastNumber === '') return expression === '' ? '0.' : expression + '0.';
-    return expression + '.';
+    if (start !== end) return { value: before + '.' + after, caret: start + 1 };
+    const opIndex = Math.max(...OPERATORS.map((op) => before.lastIndexOf(op)));
+    const numStart = opIndex + 1;
+    const nextOps = OPERATORS.map((op) => after.indexOf(op)).filter((index) => index >= 0);
+    const nextOp = nextOps.length > 0 ? Math.min(...nextOps) : after.length;
+    const number = expression.slice(numStart, end + nextOp);
+    if (number.includes('.')) return { value: expression, caret: end };
+    if (before === '' || OPERATORS.includes(before.slice(-1))) {
+      return { value: before + '0.' + after, caret: start + 2 };
+    }
+    return { value: before + '.' + after, caret: start + 1 };
   }
   if (/^[0-9]$/.test(key)) {
-    const lastNumber = expression.split(/[+−×÷]/).pop() ?? '';
-    if (lastNumber === '0') return expression.slice(0, -1) + key;
-    return expression + key;
+    if (start !== end) return { value: before + key + after, caret: start + 1 };
+    const opIndex = Math.max(...OPERATORS.map((op) => before.lastIndexOf(op)));
+    const numStart = opIndex + 1;
+    if (expression.slice(numStart, start) === '0') {
+      return { value: expression.slice(0, start - 1) + key + after, caret: start };
+    }
+    return { value: before + key + after, caret: start + 1 };
   }
-  return expression;
+  return { value: expression, caret: end };
+}
+
+export function pressKey(expression: string, key: string, selection?: TextSelection | null): string {
+  return pressKeyAt(expression, key, selection).value;
 }
 
 export function parseAmountInput(text: string): number {

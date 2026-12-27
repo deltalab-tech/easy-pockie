@@ -1,8 +1,10 @@
-import type { Account, AppState, Budget, Category, Entry, ImportRecord, Receipt, Recurring, Settings, Tag, ThemeMode } from '../types';
+import type { Account, AiProvider, AppState, Budget, Category, Entry, ImportRecord, Receipt, Recurring, Settings, Tag, ThemeMode } from '../types';
 import { DEFAULT_SETTINGS } from '../data/defaults';
 import { defaultRatesFor } from './currencies';
 import { normalizeEntryStatus } from './entryStatus';
 import { normalizeLanguage } from './i18n';
+
+const GEMINI_OPENAI_COMPAT_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -29,8 +31,12 @@ export function sanitizeSettings(raw: unknown): Settings {
     typeof raw.ratesUpdatedAt === 'number' && Number.isFinite(raw.ratesUpdatedAt) && raw.ratesUpdatedAt > 0 ? raw.ratesUpdatedAt : null;
   const ratesSource = typeof raw.ratesSource === 'string' ? raw.ratesSource.slice(0, 60) : '';
   const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-  const aiProvider =
-    raw.aiProvider === 'own' || raw.aiProvider === 'gemini' || raw.aiProvider === 'free' ? raw.aiProvider : base.aiProvider;
+  const legacyGemini = raw.aiProvider === 'gemini';
+  const legacyGeminiKey = text(raw.aiGeminiApiKey, 500);
+  const legacyGeminiModel = text(raw.aiGeminiModel, 120);
+  const migrateGemini = legacyGemini && legacyGeminiKey.length > 0;
+  const aiProvider: AiProvider =
+    raw.aiProvider === 'own' || raw.aiProvider === 'free' ? raw.aiProvider : migrateGemini ? 'own' : base.aiProvider;
   const features = isRecord(raw.aiFeatures) ? raw.aiFeatures : {};
   const lockPinHash = typeof raw.appLockPinHash === 'string' ? raw.appLockPinHash.slice(0, 200) : '';
   const lockPinSalt = typeof raw.appLockPinSalt === 'string' ? raw.appLockPinSalt.slice(0, 100) : '';
@@ -56,11 +62,9 @@ export function sanitizeSettings(raw: unknown): Settings {
       consistency: features.consistency === true,
       evaluation: features.evaluation === true,
     },
-    aiOwnBaseUrl: text(raw.aiOwnBaseUrl, 300),
-    aiOwnApiKey: text(raw.aiOwnApiKey, 500),
-    aiOwnModel: text(raw.aiOwnModel, 120),
-    aiGeminiApiKey: text(raw.aiGeminiApiKey, 500),
-    aiGeminiModel: text(raw.aiGeminiModel, 120) || base.aiGeminiModel,
+    aiOwnBaseUrl: migrateGemini ? GEMINI_OPENAI_COMPAT_URL : text(raw.aiOwnBaseUrl, 300),
+    aiOwnApiKey: migrateGemini ? legacyGeminiKey : text(raw.aiOwnApiKey, 500),
+    aiOwnModel: migrateGemini ? legacyGeminiModel || 'gemini-2.0-flash' : text(raw.aiOwnModel, 120),
     backupIncludeAiKeys: raw.backupIncludeAiKeys === true,
     sampleDataActive: raw.sampleDataActive === true,
     appLockEnabled,
@@ -115,6 +119,13 @@ function sanitizeRecurring(rec: unknown): Recurring {
   return next;
 }
 
+function sanitizeReceipt(receipt: unknown): Receipt {
+  if (!isRecord(receipt)) return receipt as Receipt;
+  const next = { ...receipt };
+  delete next.image;
+  return next as unknown as Receipt;
+}
+
 export function sanitizeState(raw: unknown): AppState | null {
   if (!isRecord(raw)) return null;
   if (!isRecord(raw.settings)) return null;
@@ -129,7 +140,7 @@ export function sanitizeState(raw: unknown): AppState | null {
     entries: raw.entries.map((entry) => sanitizeEntry(entry)),
     budgets: Array.isArray(raw.budgets) ? (raw.budgets as Budget[]) : [],
     recurring: Array.isArray(raw.recurring) ? raw.recurring.map((rec) => sanitizeRecurring(rec)) : [],
-    receipts: Array.isArray(raw.receipts) ? (raw.receipts as Receipt[]) : [],
+    receipts: Array.isArray(raw.receipts) ? raw.receipts.map((receipt) => sanitizeReceipt(receipt)) : [],
     imports: Array.isArray(raw.imports) ? (raw.imports as ImportRecord[]) : [],
   };
 }

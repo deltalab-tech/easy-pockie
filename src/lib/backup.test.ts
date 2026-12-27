@@ -20,13 +20,11 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     driveClientId: 'client-id',
     driveAutoSync: true,
     driveLastSyncedAt: null,
-    aiProvider: 'gemini',
+    aiProvider: 'own',
     aiFeatures: { receipt: false, consistency: false, evaluation: false },
     aiOwnBaseUrl: 'https://api.openai.com/v1',
     aiOwnApiKey: 'own-secret',
     aiOwnModel: 'gpt-4o-mini',
-    aiGeminiApiKey: 'gemini-secret',
-    aiGeminiModel: 'gemini-2.0-flash',
     backupIncludeAiKeys: false,
     sampleDataActive: false,
     appLockEnabled: false,
@@ -52,24 +50,21 @@ describe('AI keys in backups', () => {
     expect(makeState().settings.backupIncludeAiKeys).toBe(false);
   });
 
-  it('strips own and Gemini keys from backup snapshots when disabled', () => {
+  it('strips the own API key from backup snapshots when disabled', () => {
     const state = makeState();
     const snapshot = buildBackupSnapshot(state, 12345);
     expect(snapshot.settings.aiOwnApiKey).toBe('');
-    expect(snapshot.settings.aiGeminiApiKey).toBe('');
     expect(snapshot.settings.aiOwnBaseUrl).toBe('https://api.openai.com/v1');
-    expect(snapshot.settings.aiGeminiModel).toBe('gemini-2.0-flash');
+    expect(snapshot.settings.aiOwnModel).toBe('gpt-4o-mini');
     expect(snapshot.settings.driveLastSyncedAt).toBe(12345);
     expect(snapshot.settings.backupIncludeAiKeys).toBe(false);
     expect(state.settings.aiOwnApiKey).toBe('own-secret');
-    expect(state.settings.aiGeminiApiKey).toBe('gemini-secret');
   });
 
-  it('includes own and Gemini keys when enabled', () => {
+  it('includes the own API key when enabled', () => {
     const state = makeState({ settings: makeSettings({ backupIncludeAiKeys: true }) });
     const snapshot = buildBackupSnapshot(state, 999);
     expect(snapshot.settings.aiOwnApiKey).toBe('own-secret');
-    expect(snapshot.settings.aiGeminiApiKey).toBe('gemini-secret');
     expect(snapshot.settings.driveLastSyncedAt).toBe(999);
     expect(snapshot.settings.backupIncludeAiKeys).toBe(true);
   });
@@ -77,23 +72,21 @@ describe('AI keys in backups', () => {
   it('preserves local keys when importing or pulling a backup without keys', () => {
     const current = makeState();
     const incoming = makeState({
-      settings: makeSettings({ aiOwnApiKey: '', aiGeminiApiKey: '', aiGeminiModel: 'gemini-2.5-flash' }),
+      settings: makeSettings({ aiOwnApiKey: '', aiOwnModel: 'gpt-4.1-mini' }),
     });
     const restored = restoreBackupSecrets(incoming, current);
     expect(restored.settings.aiOwnApiKey).toBe('own-secret');
-    expect(restored.settings.aiGeminiApiKey).toBe('gemini-secret');
-    expect(restored.settings.aiGeminiModel).toBe('gemini-2.5-flash');
+    expect(restored.settings.aiOwnModel).toBe('gpt-4.1-mini');
     expect(restored.settings.backupIncludeAiKeys).toBe(false);
   });
 
   it('uses keys from the backup when present', () => {
     const current = makeState();
     const incoming = makeState({
-      settings: makeSettings({ aiOwnApiKey: 'new-own', aiGeminiApiKey: 'new-gemini', backupIncludeAiKeys: true }),
+      settings: makeSettings({ aiOwnApiKey: 'new-own', backupIncludeAiKeys: true }),
     });
     const restored = restoreBackupSecrets(incoming, current);
     expect(restored.settings.aiOwnApiKey).toBe('new-own');
-    expect(restored.settings.aiGeminiApiKey).toBe('new-gemini');
     expect(restored.settings.backupIncludeAiKeys).toBe(true);
   });
 

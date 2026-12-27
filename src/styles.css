@@ -1505,6 +1505,11 @@ img {
   height: 100%;
   opacity: 0;
   cursor: pointer;
+  z-index: 2;
+}
+
+.date-chip span {
+  pointer-events: none;
 }
 
 .chip-row {
@@ -1955,6 +1960,23 @@ select.text-input {
   max-width: 100%;
   word-break: break-word;
   transition: color 0.15s ease;
+  color: var(--text);
+}
+
+.entry-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  caret-color: var(--accent);
+}
+
+.entry-input::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
 }
 
 .entry-amount.expense .entry-value {
@@ -3039,15 +3061,6 @@ select.text-input {
   border-radius: 14px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-}
-
-.receipt-attached img {
-  width: 46px;
-  height: 46px;
-  border-radius: 10px;
-  object-fit: cover;
-  flex-shrink: 0;
-  background: var(--surface);
 }
 
 .receipt-attached-info {
