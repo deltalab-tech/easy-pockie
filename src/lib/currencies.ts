@@ -44,7 +44,7 @@ export const FIAT_CURRENCIES: CurrencyInfo[] = [
   { code: 'HUF', symbol: 'Ft', name: 'Florim húngaro', decimals: 2 },
 ];
 
-const CRYPTO_NAMES: Record<string, Record<Language, string>> = {
+const CRYPTO_NAMES: Record<string, Partial<Record<Language, string>>> = {
   BTC: { pt: 'Bitcoin', en: 'Bitcoin', es: 'Bitcoin' },
   ETH: { pt: 'Ethereum', en: 'Ethereum', es: 'Ethereum' },
   USDT: { pt: 'Tether', en: 'Tether', es: 'Tether' },
@@ -130,6 +130,9 @@ export const CRYPTO_CURRENCIES: CurrencyInfo[] = [
   { code: 'XTZ', symbol: 'XTZ', name: 'Tezos', decimals: 4, crypto: true },
 ];
 
+FIAT_CURRENCIES.sort((a, b) => a.code.localeCompare(b.code));
+CRYPTO_CURRENCIES.sort((a, b) => a.code.localeCompare(b.code));
+
 export const CURRENCIES: CurrencyInfo[] = [...FIAT_CURRENCIES, ...CRYPTO_CURRENCIES];
 
 const BY_CODE = new Map(CURRENCIES.map((currency) => [currency.code, currency]));
@@ -152,7 +155,7 @@ export function currencyName(code: string, lang: Language = getLanguage()): stri
   let name: string | undefined;
   const cryptoName = CRYPTO_NAMES[code];
   if (cryptoName) {
-    name = cryptoName[normalized];
+    name = cryptoName[normalized] ?? cryptoName.en;
   } else {
     try {
       name = new Intl.DisplayNames([localeFor(normalized)], { type: 'currency' }).of(code);

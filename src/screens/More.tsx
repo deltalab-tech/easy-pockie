@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Account, Category, Tag, ThemeMode } from '../types';
 import { useStore } from '../store';
 import { ACCOUNT_TYPE_KEYS } from '../data/defaults';
@@ -94,6 +94,37 @@ export function More({ notify }: { notify: (message: string) => void }) {
   const [confirmDeleteDrive, setConfirmDeleteDrive] = useState(false);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const [tabScroll, setTabScroll] = useState({ overflow: false, left: false, right: false });
+
+  const updateTabScroll = useCallback(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    const overflow = max > 2;
+    const left = overflow && el.scrollLeft > 2;
+    const right = overflow && el.scrollLeft < max - 2;
+    setTabScroll((prev) => (prev.overflow === overflow && prev.left === left && prev.right === right ? prev : { overflow, left, right }));
+  }, []);
+
+  useEffect(() => {
+    updateTabScroll();
+    const el = tabsRef.current;
+    if (!el) return;
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateTabScroll) : null;
+    observer?.observe(el);
+    window.addEventListener('resize', updateTabScroll);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateTabScroll);
+    };
+  }, [updateTabScroll, settings.language]);
+
+  const scrollTabs = (direction: -1 | 1) => {
+    const el = tabsRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * Math.max(120, el.clientWidth * 0.6), behavior: 'smooth' });
+  };
 
   const displayName = settings.userName.trim() || t('users.unnamed');
 
@@ -175,25 +206,51 @@ export function More({ notify }: { notify: (message: string) => void }) {
         </div>
       </header>
 
-      <div className="segmented section-tabs" role="tablist" aria-label={t('more.sectionsAria')}>
-        <button type="button" role="tab" aria-selected={section === 'accounts'} className={section === 'accounts' ? 'active' : ''} onClick={() => setSection('accounts')}>
-          <Icon name="wallet" size={18} /> {t('more.accounts')}
-        </button>
-        <button type="button" role="tab" aria-selected={section === 'categories'} className={section === 'categories' ? 'active' : ''} onClick={() => setSection('categories')}>
-          <Icon name="tag" size={18} /> {t('more.categories')}
-        </button>
-        <button type="button" role="tab" aria-selected={section === 'imports'} className={section === 'imports' ? 'active' : ''} onClick={() => setSection('imports')}>
-          <Icon name="bank" size={18} /> {t('more.imports')}
-        </button>
-        <button type="button" role="tab" aria-selected={section === 'ai'} className={section === 'ai' ? 'active' : ''} onClick={() => setSection('ai')}>
-          <Icon name="sparkles" size={18} /> {t('more.ai')}
-        </button>
-        <button type="button" role="tab" aria-selected={section === 'profile'} className={section === 'profile' ? 'active' : ''} onClick={() => setSection('profile')}>
-          <Icon name="user" size={18} /> {t('more.profile')}
-        </button>
-        <button type="button" role="tab" aria-selected={section === 'settings'} className={section === 'settings' ? 'active' : ''} onClick={() => setSection('settings')}>
-          <Icon name="settings" size={18} /> {t('more.settings')}
-        </button>
+      <div className="section-tabs-wrap">
+        {tabScroll.overflow && (
+          <button
+            type="button"
+            className="section-tabs-arrow"
+            onClick={() => scrollTabs(-1)}
+            disabled={!tabScroll.left}
+            aria-label={t('more.scrollTabsLeft')}
+            title={t('more.scrollTabsLeft')}
+          >
+            <Icon name="left" size={16} />
+          </button>
+        )}
+        <div ref={tabsRef} className="segmented section-tabs" role="tablist" aria-label={t('more.sectionsAria')} onScroll={updateTabScroll}>
+          <button type="button" role="tab" aria-selected={section === 'accounts'} className={section === 'accounts' ? 'active' : ''} onClick={() => setSection('accounts')}>
+            <Icon name="wallet" size={18} /> {t('more.accounts')}
+          </button>
+          <button type="button" role="tab" aria-selected={section === 'categories'} className={section === 'categories' ? 'active' : ''} onClick={() => setSection('categories')}>
+            <Icon name="tag" size={18} /> {t('more.categories')}
+          </button>
+          <button type="button" role="tab" aria-selected={section === 'imports'} className={section === 'imports' ? 'active' : ''} onClick={() => setSection('imports')}>
+            <Icon name="bank" size={18} /> {t('more.imports')}
+          </button>
+          <button type="button" role="tab" aria-selected={section === 'ai'} className={section === 'ai' ? 'active' : ''} onClick={() => setSection('ai')}>
+            <Icon name="sparkles" size={18} /> {t('more.ai')}
+          </button>
+          <button type="button" role="tab" aria-selected={section === 'profile'} className={section === 'profile' ? 'active' : ''} onClick={() => setSection('profile')}>
+            <Icon name="user" size={18} /> {t('more.profile')}
+          </button>
+          <button type="button" role="tab" aria-selected={section === 'settings'} className={section === 'settings' ? 'active' : ''} onClick={() => setSection('settings')}>
+            <Icon name="settings" size={18} /> {t('more.settings')}
+          </button>
+        </div>
+        {tabScroll.overflow && (
+          <button
+            type="button"
+            className="section-tabs-arrow"
+            onClick={() => scrollTabs(1)}
+            disabled={!tabScroll.right}
+            aria-label={t('more.scrollTabsRight')}
+            title={t('more.scrollTabsRight')}
+          >
+            <Icon name="right" size={16} />
+          </button>
+        )}
       </div>
 
       {section === 'accounts' && (

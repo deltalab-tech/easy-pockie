@@ -13,7 +13,7 @@ import {
 import { accountBalance, totalBalanceMain } from './stats';
 import { budgetSpent, categoryBreakdown, monthTotals } from './budgets';
 import { buildCashflow } from './cashflow';
-import { LANGUAGE_OPTIONS, translate } from './i18n';
+import { LANGUAGE_OPTIONS, LANGUAGES, translate } from './i18n';
 import { detectLocalIssues } from './analysis';
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
@@ -222,15 +222,14 @@ describe('status effects on cash flow projection', () => {
 });
 
 describe('language options and about text', () => {
-  it('labels Portuguese without the Brazil suffix', () => {
-    expect(LANGUAGE_OPTIONS.find((option) => option.value === 'pt')?.label).toBe('Português');
-    expect(LANGUAGE_OPTIONS.find((option) => option.value === 'en')?.label).toBe('English');
-    expect(LANGUAGE_OPTIONS.find((option) => option.value === 'es')?.label).toBe('Español');
-    expect(LANGUAGE_OPTIONS[0]?.value).toBe('en');
+  it('lists all language labels in alphabetical order with English as default', () => {
+    expect(LANGUAGE_OPTIONS.map((option) => option.value)).toEqual(['de', 'en', 'es', 'fr', 'it', 'pt']);
+    expect(LANGUAGE_OPTIONS.map((option) => option.label)).toEqual(['Deutsch', 'English', 'Español', 'Français', 'Italiano', 'Português']);
+    expect(translate('en', 'nav.dashboard')).toBe('Overview');
   });
 
   it('describes Easy Pockie as a free personal finance app', () => {
-    for (const lang of ['pt', 'en', 'es'] as const) {
+    for (const lang of LANGUAGES) {
       const about = translate(lang, 'more.aboutText', { brand: 'Easy Pockie' });
       const free = translate(lang, 'more.aboutFree');
       expect(about).toContain('Easy Pockie');

@@ -7,9 +7,9 @@ import { convertCurrency, feeOf, opAmountOf, opCurrencyOf, transferAmounts } fro
 import { sanitizeState } from './state';
 import { buildCashflow } from './cashflow';
 import { accountBalance, entriesToCsv, totalBalanceMain, transferConversion } from './stats';
-import { CURRENCIES, currencyName, defaultRatesFor, formatMoney, isCrypto, roundAmount, setBitcoinInSats } from './currencies';
+import { CURRENCIES, CRYPTO_CURRENCIES, FIAT_CURRENCIES, currencyName, defaultRatesFor, formatMoney, isCrypto, roundAmount, setBitcoinInSats } from './currencies';
 import { detectBrowserLanguage, normalizeLanguage, setLanguage, translate, type Language } from './i18n';
-import { createInitialState, localizeState, sampleState } from '../data/defaults';
+import { DEFAULT_SETTINGS, createInitialState, localizeState, sampleState } from '../data/defaults';
 import type { Account, AppState, Budget, Entry, Recurring, Settings } from '../types';
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
@@ -469,14 +469,18 @@ describe('i18n and localized helpers', () => {
     expect(translate('pt', 'nav.dashboard')).toBe('Resumo');
     expect(translate('en', 'nav.dashboard')).toBe('Overview');
     expect(translate('es', 'nav.dashboard')).toBe('Resumen');
+    expect(translate('de', 'nav.dashboard')).toBe('Übersicht');
+    expect(translate('fr', 'nav.dashboard')).toBe('Aperçu');
+    expect(translate('it', 'nav.dashboard')).toBe('Panoramica');
     expect(translate('en', 'dashboard.spentOf', { spent: 'R$ 10', total: 'R$ 20' })).toBe('R$ 10 spent of R$ 20');
     expect(translate('es', 'dashboard.spentOf', { spent: 'R$ 10', total: 'R$ 20' })).toBe('R$ 10 gastados de R$ 20');
-    expect(translate('fr' as Language, 'nav.dashboard')).toBe('Overview');
-    expect(normalizeLanguage('fr')).toBe('en');
+    expect(translate('xx' as Language, 'nav.dashboard')).toBe('Overview');
+    expect(normalizeLanguage('fr')).toBe('fr');
+    expect(normalizeLanguage('xx')).toBe('en');
     expect(normalizeLanguage(undefined)).toBe('en');
   });
 
-  it('detects Portuguese and Spanish browsers and falls back to English', () => {
+  it('detects German, English, Spanish, French, Italian and Portuguese browsers and falls back to English', () => {
     try {
       vi.stubGlobal('navigator', { language: 'pt-BR' });
       expect(detectBrowserLanguage()).toBe('pt');
@@ -485,6 +489,12 @@ describe('i18n and localized helpers', () => {
       vi.stubGlobal('navigator', { language: 'en-GB' });
       expect(detectBrowserLanguage()).toBe('en');
       vi.stubGlobal('navigator', { language: 'fr-FR' });
+      expect(detectBrowserLanguage()).toBe('fr');
+      vi.stubGlobal('navigator', { language: 'de-DE' });
+      expect(detectBrowserLanguage()).toBe('de');
+      vi.stubGlobal('navigator', { language: 'it-IT' });
+      expect(detectBrowserLanguage()).toBe('it');
+      vi.stubGlobal('navigator', { language: 'ja-JP' });
       expect(detectBrowserLanguage()).toBe('en');
     } finally {
       vi.unstubAllGlobals();
@@ -504,6 +514,14 @@ describe('i18n and localized helpers', () => {
     const back = localizeState(en, 'pt');
     expect(back.categories.find((category) => category.id === 'c-food')?.name).toBe('Alimentação');
     expect(back.entries.find((entry) => entry.id === 'sample-1')?.description).toBe('Salário');
+    const de = localizeState(en, 'de');
+    expect(de.categories.find((category) => category.id === 'c-food')?.name).toBe('Essen');
+    expect(de.accounts.find((account) => account.id === 'acc-card')?.name).toBe('Kreditkarte');
+    expect(de.entries.find((entry) => entry.id === 'sample-1')?.description).toBe('Gehalt');
+    const fr = localizeState(en, 'fr');
+    expect(fr.categories.find((category) => category.id === 'c-food')?.name).toBe('Alimentation');
+    const itState = localizeState(en, 'it');
+    expect(itState.categories.find((category) => category.id === 'c-food')?.name).toBe('Cibo');
   });
 
   it('formats frequencies per language', () => {
@@ -524,10 +542,26 @@ describe('i18n and localized helpers', () => {
     const es = entriesToCsv(state, 'es');
     expect(es.startsWith('\uFEFFFecha;Tipo;')).toBe(true);
     expect(es).toContain('04/03/2026;Gasto;;Teste;Carteira;;0,50;BRL;0,50;;');
+    expect(entriesToCsv(state, 'de').startsWith('\uFEFFDatum;Typ;')).toBe(true);
+    expect(entriesToCsv(state, 'fr').startsWith('\uFEFFDate;Type;')).toBe(true);
+    expect(entriesToCsv(state, 'it').startsWith('\uFEFFData;Tipo;')).toBe(true);
   });
 });
 
 describe('cryptocurrencies', () => {
+  it('sorts currencies alphabetically and defaults to USD', () => {
+    const codes = (items: typeof CURRENCIES) => items.map((item) => item.code);
+    const sorted = (items: typeof CURRENCIES) => [...codes(items)].sort((a, b) => a.localeCompare(b));
+    expect(codes(FIAT_CURRENCIES)).toEqual(sorted(FIAT_CURRENCIES));
+    expect(codes(CRYPTO_CURRENCIES)).toEqual(sorted(CRYPTO_CURRENCIES));
+    expect(DEFAULT_SETTINGS().mainCurrency).toBe('USD');
+    expect(createInitialState().settings.mainCurrency).toBe('USD');
+    setLanguage('fr');
+    expect(currencyName('BTC')).toBe('Bitcoin');
+    expect(currencyName('USD').length).toBeGreaterThan(0);
+    setLanguage('en');
+  });
+
   it('exposes crypto metadata and default rates', () => {
     const btc = CURRENCIES.find((currency) => currency.code === 'BTC');
     expect(btc?.crypto).toBe(true);

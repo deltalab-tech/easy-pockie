@@ -482,7 +482,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRatesError(null);
     try {
       const quotes = await fetchYahooQuotes();
-      const mainNow = stateRef.current?.settings.mainCurrency ?? 'BRL';
+      const mainNow = stateRef.current?.settings.mainCurrency ?? 'USD';
       const computed = buildRatesFromUsdQuotes(quotes, mainNow);
       if (!computed) {
         const message = ratesFailureMessage('rates.errorMissing');
@@ -1212,19 +1212,7 @@ function advanceRecurring(rec: Recurring, fromDate: string): string {
 }
 
 export function detectMainCurrency(): string {
-  try {
-    const locale = navigator.language || 'pt-BR';
-    const region = locale.split('-')[1]?.toUpperCase();
-    const map: Record<string, string> = {
-      BR: 'BRL', PT: 'EUR', US: 'USD', CA: 'CAD', GB: 'GBP', AU: 'AUD', JP: 'JPY', MX: 'MXN', AR: 'ARS', CL: 'CLP', CO: 'COP', UY: 'UYU', PE: 'PEN', PY: 'PYG', BO: 'BOB',
-    };
-    if (region && map[region]) return map[region];
-    if (locale.startsWith('pt')) return 'BRL';
-    if (locale.startsWith('es')) return 'EUR';
-    return 'USD';
-  } catch {
-    return 'BRL';
-  }
+  return 'USD';
 }
 
 export function useStore(): StoreValue {

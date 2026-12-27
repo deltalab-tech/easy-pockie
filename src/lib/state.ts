@@ -11,7 +11,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function sanitizeSettings(raw: unknown): Settings {
-  const base = DEFAULT_SETTINGS('BRL');
+  const base = DEFAULT_SETTINGS('USD');
   if (!isRecord(raw)) return base;
   const mainCurrency = typeof raw.mainCurrency === 'string' && raw.mainCurrency.length === 3 ? raw.mainCurrency : base.mainCurrency;
   const rates = isRecord(raw.rates)

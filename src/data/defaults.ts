@@ -1,7 +1,7 @@
 import type { Account, AccountType, AppState, Budget, Category, Entry, Recurring, Settings, Tag } from '../types';
 import { defaultRatesFor } from '../lib/currencies';
 import { addDays, addMonthsToKey, currentMonthKey, daysInMonth, todayISO } from '../lib/date';
-import { getLanguage, translate, type Language, type MessageKey } from '../lib/i18n';
+import { getLanguage, LANGUAGES, translate, type Language, type MessageKey } from '../lib/i18n';
 
 export const ACCOUNT_TYPES: Record<AccountType, { icon: string }> = {
   cash: { icon: '💵' },
@@ -24,42 +24,42 @@ export const ACCOUNT_TYPE_KEYS: Record<AccountType, MessageKey> = {
 export const COLORS = ['#2452B8', '#2F6FED', '#1E9E6A', '#E07A1F', '#7B4BD6', '#0E9AA7', '#D63384', '#C79A00', '#8B5E3C', '#5B6B7F', '#E85D75', '#14B8A6'];
 
 const DEFAULT_NAMES: Record<string, Record<Language, string>> = {
-  'c-food': { pt: 'Alimentação', en: 'Food', es: 'Alimentación' },
-  'c-groceries': { pt: 'Mercado', en: 'Groceries', es: 'Supermercado' },
-  'c-restaurants': { pt: 'Restaurantes', en: 'Restaurants', es: 'Restaurantes' },
-  'c-transport': { pt: 'Transporte', en: 'Transport', es: 'Transporte' },
-  'c-housing': { pt: 'Moradia', en: 'Housing', es: 'Vivienda' },
-  'c-utilities': { pt: 'Contas & serviços', en: 'Utilities & services', es: 'Servicios y facturas' },
-  'c-clothing': { pt: 'Vestuário', en: 'Clothing', es: 'Ropa' },
-  'c-health': { pt: 'Saúde', en: 'Health', es: 'Salud' },
-  'c-entertainment': { pt: 'Lazer', en: 'Entertainment', es: 'Ocio' },
-  'c-education': { pt: 'Educação', en: 'Education', es: 'Educación' },
-  'c-gifts': { pt: 'Presentes & doações', en: 'Gifts & donations', es: 'Regalos y donaciones' },
-  'c-travel': { pt: 'Viagens', en: 'Travel', es: 'Viajes' },
-  'c-pets': { pt: 'Pets', en: 'Pets', es: 'Mascotas' },
-  'c-sports': { pt: 'Esportes', en: 'Sports', es: 'Deportes' },
-  'c-hobbies': { pt: 'Hobbies', en: 'Hobbies', es: 'Pasatiempos' },
-  'c-shopping': { pt: 'Compras', en: 'Shopping', es: 'Compras' },
-  'c-bills': { pt: 'Impostos & taxas', en: 'Taxes & fees', es: 'Impuestos y tasas' },
-  'c-insurance': { pt: 'Seguros', en: 'Insurance', es: 'Seguros' },
-  'c-other': { pt: 'Outros', en: 'Other', es: 'Otros' },
-  'i-salary': { pt: 'Salário', en: 'Salary', es: 'Salario' },
-  'i-freelance': { pt: 'Freelance', en: 'Freelance', es: 'Freelance' },
-  'i-investments': { pt: 'Investimentos', en: 'Investments', es: 'Inversiones' },
-  'i-bonus': { pt: 'Bônus', en: 'Bonus', es: 'Bonificación' },
-  'i-sales': { pt: 'Vendas', en: 'Sales', es: 'Ventas' },
-  'i-refund': { pt: 'Reembolsos', en: 'Refunds', es: 'Reembolsos' },
-  'i-other': { pt: 'Outras receitas', en: 'Other income', es: 'Otros ingresos' },
-  't-family': { pt: 'Família', en: 'Family', es: 'Familia' },
-  't-friends': { pt: 'Amigos', en: 'Friends', es: 'Amigos' },
-  't-work': { pt: 'Trabalho', en: 'Work', es: 'Trabajo' },
-  't-business': { pt: 'Negócios', en: 'Business', es: 'Negocios' },
-  't-travel': { pt: 'Viagem', en: 'Trip', es: 'Viaje' },
-  't-kids': { pt: 'Filhos', en: 'Kids', es: 'Hijos' },
-  't-gift': { pt: 'Presente', en: 'Gift', es: 'Regalo' },
-  'acc-cash': { pt: 'Carteira', en: 'Wallet', es: 'Cartera' },
-  'acc-bank': { pt: 'Conta corrente', en: 'Checking account', es: 'Cuenta corriente' },
-  'acc-card': { pt: 'Cartão de crédito', en: 'Credit card', es: 'Tarjeta de crédito' },
+  'c-food': { pt: 'Alimentação', en: 'Food', es: 'Alimentación', de: 'Essen', fr: 'Alimentation', it: 'Cibo' },
+  'c-groceries': { pt: 'Mercado', en: 'Groceries', es: 'Supermercado', de: 'Lebensmittel', fr: 'Courses', it: 'Spesa' },
+  'c-restaurants': { pt: 'Restaurantes', en: 'Restaurants', es: 'Restaurantes', de: 'Restaurants', fr: 'Restaurants', it: 'Ristoranti' },
+  'c-transport': { pt: 'Transporte', en: 'Transport', es: 'Transporte', de: 'Transport', fr: 'Transport', it: 'Trasporti' },
+  'c-housing': { pt: 'Moradia', en: 'Housing', es: 'Vivienda', de: 'Wohnen', fr: 'Logement', it: 'Casa' },
+  'c-utilities': { pt: 'Contas & serviços', en: 'Utilities & services', es: 'Servicios y facturas', de: 'Nebenkosten & Services', fr: 'Charges & services', it: 'Utenze e servizi' },
+  'c-clothing': { pt: 'Vestuário', en: 'Clothing', es: 'Ropa', de: 'Kleidung', fr: 'Vêtements', it: 'Abbigliamento' },
+  'c-health': { pt: 'Saúde', en: 'Health', es: 'Salud', de: 'Gesundheit', fr: 'Santé', it: 'Salute' },
+  'c-entertainment': { pt: 'Lazer', en: 'Entertainment', es: 'Ocio', de: 'Unterhaltung', fr: 'Loisirs', it: 'Tempo libero' },
+  'c-education': { pt: 'Educação', en: 'Education', es: 'Educación', de: 'Bildung', fr: 'Éducation', it: 'Istruzione' },
+  'c-gifts': { pt: 'Presentes & doações', en: 'Gifts & donations', es: 'Regalos y donaciones', de: 'Geschenke & Spenden', fr: 'Cadeaux & dons', it: 'Regali e donazioni' },
+  'c-travel': { pt: 'Viagens', en: 'Travel', es: 'Viajes', de: 'Reisen', fr: 'Voyages', it: 'Viaggi' },
+  'c-pets': { pt: 'Pets', en: 'Pets', es: 'Mascotas', de: 'Haustiere', fr: 'Animaux', it: 'Animali' },
+  'c-sports': { pt: 'Esportes', en: 'Sports', es: 'Deportes', de: 'Sport', fr: 'Sport', it: 'Sport' },
+  'c-hobbies': { pt: 'Hobbies', en: 'Hobbies', es: 'Pasatiempos', de: 'Hobbys', fr: 'Passions', it: 'Hobby' },
+  'c-shopping': { pt: 'Compras', en: 'Shopping', es: 'Compras', de: 'Einkäufe', fr: 'Achats', it: 'Acquisti' },
+  'c-bills': { pt: 'Impostos & taxas', en: 'Taxes & fees', es: 'Impuestos y tasas', de: 'Steuern & Gebühren', fr: 'Impôts & frais', it: 'Tasse e commissioni' },
+  'c-insurance': { pt: 'Seguros', en: 'Insurance', es: 'Seguros', de: 'Versicherungen', fr: 'Assurances', it: 'Assicurazioni' },
+  'c-other': { pt: 'Outros', en: 'Other', es: 'Otros', de: 'Sonstiges', fr: 'Autre', it: 'Altro' },
+  'i-salary': { pt: 'Salário', en: 'Salary', es: 'Salario', de: 'Gehalt', fr: 'Salaire', it: 'Stipendio' },
+  'i-freelance': { pt: 'Freelance', en: 'Freelance', es: 'Freelance', de: 'Freiberuflich', fr: 'Freelance', it: 'Freelance' },
+  'i-investments': { pt: 'Investimentos', en: 'Investments', es: 'Inversiones', de: 'Investitionen', fr: 'Investissements', it: 'Investimenti' },
+  'i-bonus': { pt: 'Bônus', en: 'Bonus', es: 'Bonificación', de: 'Bonus', fr: 'Prime', it: 'Bonus' },
+  'i-sales': { pt: 'Vendas', en: 'Sales', es: 'Ventas', de: 'Verkäufe', fr: 'Ventes', it: 'Vendite' },
+  'i-refund': { pt: 'Reembolsos', en: 'Refunds', es: 'Reembolsos', de: 'Rückerstattungen', fr: 'Remboursements', it: 'Rimborsi' },
+  'i-other': { pt: 'Outras receitas', en: 'Other income', es: 'Otros ingresos', de: 'Sonstige Einnahmen', fr: 'Autres revenus', it: 'Altri redditi' },
+  't-family': { pt: 'Família', en: 'Family', es: 'Familia', de: 'Familie', fr: 'Famille', it: 'Famiglia' },
+  't-friends': { pt: 'Amigos', en: 'Friends', es: 'Amigos', de: 'Freunde', fr: 'Amis', it: 'Amici' },
+  't-work': { pt: 'Trabalho', en: 'Work', es: 'Trabajo', de: 'Arbeit', fr: 'Travail', it: 'Lavoro' },
+  't-business': { pt: 'Negócios', en: 'Business', es: 'Negocios', de: 'Geschäft', fr: 'Affaires', it: 'Affari' },
+  't-travel': { pt: 'Viagem', en: 'Trip', es: 'Viaje', de: 'Reise', fr: 'Voyage', it: 'Viaggio' },
+  't-kids': { pt: 'Filhos', en: 'Kids', es: 'Hijos', de: 'Kinder', fr: 'Enfants', it: 'Figli' },
+  't-gift': { pt: 'Presente', en: 'Gift', es: 'Regalo', de: 'Geschenk', fr: 'Cadeau', it: 'Regalo' },
+  'acc-cash': { pt: 'Carteira', en: 'Wallet', es: 'Cartera', de: 'Geldbörse', fr: 'Portefeuille', it: 'Portafoglio' },
+  'acc-bank': { pt: 'Conta corrente', en: 'Checking account', es: 'Cuenta corriente', de: 'Girokonto', fr: 'Compte courant', it: 'Conto corrente' },
+  'acc-card': { pt: 'Cartão de crédito', en: 'Credit card', es: 'Tarjeta de crédito', de: 'Kreditkarte', fr: 'Carte de crédit', it: 'Carta di credito' },
 };
 
 const EXPENSE_DEFS: Array<{ id: string; icon: string; color: string }> = [
@@ -158,7 +158,7 @@ export function defaultTags(lang: Language = getLanguage()): Tag[] {
   return TAG_DEFS.map((def) => ({ id: def.id, name: defaultName(def.id, lang), color: def.color }));
 }
 
-export function DEFAULT_SETTINGS(mainCurrency = 'BRL', lang: Language = getLanguage()): Settings {
+export function DEFAULT_SETTINGS(mainCurrency = 'USD', lang: Language = getLanguage()): Settings {
   return {
     onboarded: false,
     userName: '',
@@ -191,7 +191,7 @@ export function DEFAULT_SETTINGS(mainCurrency = 'BRL', lang: Language = getLangu
   };
 }
 
-export function createInitialState(mainCurrency = 'BRL', lang: Language = getLanguage()): AppState {
+export function createInitialState(mainCurrency = 'USD', lang: Language = getLanguage()): AppState {
   return {
     version: 1,
     settings: DEFAULT_SETTINGS(mainCurrency, lang),
@@ -386,7 +386,7 @@ export function localizeState(state: AppState, lang: Language): AppState {
   const localizeDescription = (id: string, current: string, keys: Record<string, MessageKey>): string => {
     const key = keys[id];
     if (!key) return current;
-    const variants = (['pt', 'en', 'es'] as Language[]).map((code) => translate(code, key));
+    const variants = LANGUAGES.map((code) => translate(code, key));
     if (!variants.includes(current)) return current;
     return translate(lang, key);
   };

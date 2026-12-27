@@ -13,7 +13,7 @@ import {
   verifyBiometricCredential,
   verifyPin,
 } from './appLock';
-import { translate } from './i18n';
+import { LANGUAGES, translate } from './i18n';
 
 describe('app lock PIN', () => {
   it('normalizes PIN input to 4-8 numeric digits', () => {
@@ -56,8 +56,8 @@ describe('app lock PIN', () => {
     expect(await registerBiometricCredential('Ana')).toEqual({ ok: false, error: 'unsupported' });
   });
 
-  it('has lock labels in all three languages', () => {
-    for (const lang of ['pt', 'en', 'es'] as const) {
+  it('has lock labels in all languages', () => {
+    for (const lang of LANGUAGES) {
       expect(translate(lang, 'lock.title').length).toBeGreaterThan(0);
       expect(translate(lang, 'lock.unlock').length).toBeGreaterThan(0);
       expect(translate(lang, 'lock.biometric').length).toBeGreaterThan(0);

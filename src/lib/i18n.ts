@@ -1,27 +1,34 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { pt, type MessageKey } from './messages.pt';
+import { de } from './messages.de';
 import { en } from './messages.en';
 import { es } from './messages.es';
+import { fr } from './messages.fr';
+import { it } from './messages.it';
+import { pt, type MessageKey } from './messages.pt';
 
 export type { MessageKey } from './messages.pt';
 
-export type Language = 'pt' | 'en' | 'es';
+export const LANGUAGES = ['de', 'en', 'es', 'fr', 'it', 'pt'] as const;
+export type Language = (typeof LANGUAGES)[number];
 
-const LOCALES: Record<Language, string> = { pt: 'pt-BR', en: 'en-US', es: 'es-ES' };
+const LOCALES: Record<Language, string> = { de: 'de-DE', en: 'en-US', es: 'es-ES', fr: 'fr-FR', it: 'it-IT', pt: 'pt-BR' };
 
-const MESSAGES: Record<Language, Record<MessageKey, string>> = { pt, en, es };
+const MESSAGES: Record<Language, Record<MessageKey, string>> = { de, en, es, fr, it, pt };
 
 export const LANGUAGE_OPTIONS: Array<{ value: Language; label: string }> = [
+  { value: 'de', label: 'Deutsch' },
   { value: 'en', label: 'English' },
-  { value: 'pt', label: 'Português' },
   { value: 'es', label: 'Español' },
+  { value: 'fr', label: 'Français' },
+  { value: 'it', label: 'Italiano' },
+  { value: 'pt', label: 'Português' },
 ];
 
 let currentLanguage: Language = 'en';
 const listeners = new Set<() => void>();
 
 export function normalizeLanguage(value: unknown): Language {
-  return value === 'en' || value === 'es' || value === 'pt' ? value : 'en';
+  return typeof value === 'string' && (LANGUAGES as readonly string[]).includes(value) ? (value as Language) : 'en';
 }
 
 export function getLanguage(): Language {
@@ -53,8 +60,12 @@ export function detectBrowserLanguage(): Language {
   try {
     const nav = typeof navigator !== 'undefined' ? navigator.language || '' : '';
     const lower = nav.toLowerCase();
-    if (lower.startsWith('pt')) return 'pt';
+    if (lower.startsWith('de')) return 'de';
+    if (lower.startsWith('en')) return 'en';
     if (lower.startsWith('es')) return 'es';
+    if (lower.startsWith('fr')) return 'fr';
+    if (lower.startsWith('it')) return 'it';
+    if (lower.startsWith('pt')) return 'pt';
     return 'en';
   } catch {
     return 'en';

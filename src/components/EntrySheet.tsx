@@ -1389,12 +1389,12 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                   <span>{t('entrySheet.location')}</span>
                   <input className="text-input" value={location} onChange={(event) => setLocation(event.target.value)} placeholder={t('entrySheet.locationPlaceholder')} />
                 </label>
-                {entry && (
-                  <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
-                    <Icon name="trash" size={18} /> {t('entrySheet.deleteEntry')}
-                  </button>
-                )}
               </div>
+            )}
+            {entry && (
+              <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
+                <Icon name="trash" size={18} /> {t('entrySheet.deleteEntry')}
+              </button>
             )}
 
             {error && (
@@ -1497,9 +1497,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       <ConsentDialog
         open={receiptConsentTarget !== null}
         title={t('consent.receiptTitle')}
-        message={t('consent.receiptMessage', {
-          provider: settings.aiProvider === 'own' ? t('ai.providerOwn') : t('ai.providerFree'),
-        })}
+        message={t('consent.receiptMessage')}
         checkboxLabel={t('consent.dontShowAgain')}
         confirmLabel={t('consent.confirmReceipt')}
         onCancel={() => setReceiptConsentTarget(null)}

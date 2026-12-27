@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildBackupSnapshot, restoreBackupSecrets } from './backup';
 import { DEFAULT_SETTINGS, createInitialState } from '../data/defaults';
 import type { AppState, Settings } from '../types';
-import { translate } from './i18n';
+import { LANGUAGES, translate } from './i18n';
 import { sanitizeSettings } from './state';
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
@@ -98,8 +98,8 @@ describe('AI keys in backups', () => {
     expect(restoreBackupSecrets(incoming, null)).toBe(incoming);
   });
 
-  it('has labels for the toggle in all three languages', () => {
-    for (const lang of ['pt', 'en', 'es'] as const) {
+  it('has labels for the toggle in all languages', () => {
+    for (const lang of LANGUAGES) {
       expect(translate(lang, 'more.includeAiKeys').length).toBeGreaterThan(0);
       expect(translate(lang, 'more.includeAiKeysHint').length).toBeGreaterThan(0);
     }
@@ -109,7 +109,7 @@ describe('AI keys in backups', () => {
     const state = makeState({ settings: makeSettings({ mainCurrency: 'BTC', btcInSats: true }) });
     expect(buildBackupSnapshot(state).settings.btcInSats).toBe(true);
     expect(makeState().settings.btcInSats).toBe(false);
-    for (const lang of ['pt', 'en', 'es'] as const) {
+    for (const lang of LANGUAGES) {
       expect(translate(lang, 'btcToggle.aria').length).toBeGreaterThan(0);
       expect(translate(lang, 'btcToggle.bitcoin')).toBe('Bitcoin');
       expect(translate(lang, 'btcToggle.sats')).toBe('Sats');

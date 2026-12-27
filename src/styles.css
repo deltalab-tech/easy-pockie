@@ -2979,9 +2979,41 @@ select.text-input {
 }
 
 /* Receipts, imports and AI */
+.section-tabs-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.section-tabs-wrap .section-tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.section-tabs-arrow {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.section-tabs-arrow:disabled {
+  opacity: 0.35;
+  color: var(--text-soft);
+}
+
 .section-tabs {
   overflow-x: auto;
   scrollbar-width: none;
+  overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
 }
 

@@ -4,15 +4,21 @@ import { currencyInfo, roundAmount } from './currencies';
 import { isRealizedEntry } from './entryStatus';
 
 const CSV_HEADERS: Record<Language, string[]> = {
-  pt: ['Data', 'Tipo', 'Categoria', 'Descricao', 'Conta', 'Conta destino', 'Valor', 'Moeda', 'Valor moeda principal', 'Tags', 'Local'],
+  de: ['Datum', 'Typ', 'Kategorie', 'Beschreibung', 'Konto', 'Zielkonto', 'Betrag', 'Währung', 'Betrag Hauptwährung', 'Tags', 'Ort'],
   en: ['Date', 'Type', 'Category', 'Description', 'Account', 'Destination account', 'Amount', 'Currency', 'Main currency amount', 'Tags', 'Location'],
   es: ['Fecha', 'Tipo', 'Categoría', 'Descripción', 'Cuenta', 'Cuenta destino', 'Importe', 'Moneda', 'Importe moneda principal', 'Etiquetas', 'Ubicación'],
+  fr: ['Date', 'Type', 'Catégorie', 'Description', 'Compte', 'Compte de destination', 'Montant', 'Devise', 'Montant en devise principale', 'Étiquettes', 'Lieu'],
+  it: ['Data', 'Tipo', 'Categoria', 'Descrizione', 'Conto', 'Conto di destinazione', 'Importo', 'Valuta', 'Importo in valuta principale', 'Etichette', 'Luogo'],
+  pt: ['Data', 'Tipo', 'Categoria', 'Descricao', 'Conta', 'Conta destino', 'Valor', 'Moeda', 'Valor moeda principal', 'Tags', 'Local'],
 };
 
 const CSV_TYPES: Record<Language, Record<Entry['type'], string>> = {
-  pt: { expense: 'Despesa', income: 'Receita', transfer: 'Transferencia' },
+  de: { expense: 'Ausgabe', income: 'Einnahme', transfer: 'Überweisung' },
   en: { expense: 'Expense', income: 'Income', transfer: 'Transfer' },
   es: { expense: 'Gasto', income: 'Ingreso', transfer: 'Transferencia' },
+  fr: { expense: 'Dépense', income: 'Revenu', transfer: 'Virement' },
+  it: { expense: 'Spesa', income: 'Entrata', transfer: 'Trasferimento' },
+  pt: { expense: 'Despesa', income: 'Receita', transfer: 'Transferencia' },
 };
 
 export function uid(prefix = 'id'): string {

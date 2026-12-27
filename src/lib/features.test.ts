@@ -234,6 +234,15 @@ describe('statement import', () => {
     expect(parsed.transactions[1]).toMatchObject({ date: '2026-03-06', amount: 2000, description: 'Salário' });
   });
 
+  it('parses German, French and Italian CSV headers', () => {
+    const de = parseStatement('Datum;Beschreibung;Betrag\n05/03/2026;Supermarkt;-12,50', 'extrato.csv');
+    expect(de.transactions[0]).toMatchObject({ date: '2026-03-05', amount: -12.5, description: 'Supermarkt' });
+    const fr = parseStatement('Date;Description;Montant\n05/03/2026;Boulangerie;-8,50', 'extrato.csv');
+    expect(fr.transactions[0]).toMatchObject({ date: '2026-03-05', amount: -8.5, description: 'Boulangerie' });
+    const it = parseStatement('Data;Descrizione;Importo\n05/03/2026;Supermercato;-15,00', 'extrato.csv');
+    expect(it.transactions[0]).toMatchObject({ date: '2026-03-05', amount: -15, description: 'Supermercato' });
+  });
+
   it('parses separate debit and credit columns', () => {
     const csv = [
       'Date,Description,Debit,Credit',

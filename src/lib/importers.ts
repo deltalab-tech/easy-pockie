@@ -171,14 +171,14 @@ function mapColumns(header: string[]): ColumnMap | null {
     }
     return undefined;
   };
-  const date = find((key) => !/vencimento|due|fechamento|closing|validade/.test(key) && /(^|\s)(data|date|fecha|dt)(\s|$)|data (da |de )?(compra|lancamento|transacao|movimento)|transaction date|posting date/.test(key));
+  const date = find((key) => !/vencimento|due|fechamento|closing|validade|fallig|faellig/.test(key) && /(^|\s)(data|date|fecha|dt|datum)(\s|$)|data (da |de )?(compra|lancamento|transacao|movimento)|transaction date|posting date/.test(key));
   if (date === undefined) return null;
-  const category = find((key) => /categoria|category/.test(key));
-  const description = find((key) => /descricao|description|estabelecimento|lancamento|historico|memo|title|titulo|merchant|payee|detalhe|referencia|movimentacao/.test(key));
-  const type = find((key) => /(^|\s)(tipo|type|natureza)(\s|$)/.test(key));
-  const debit = find((key) => /debito|debit|saida|outflow/.test(key));
-  const credit = find((key) => /credito|credit|entrada|inflow/.test(key));
-  const amount = find((key) => /valor|amount|value|montante|importe|quantia/.test(key) && !/saldo|balance|taxa|fee/.test(key));
+  const category = find((key) => /categoria|category|kategorie|categorie/.test(key));
+  const description = find((key) => /descricao|description|estabelecimento|lancamento|historico|memo|title|titulo|merchant|payee|detalhe|referencia|movimentacao|descrizione|beschreibung|libelle/.test(key));
+  const type = find((key) => /(^|\s)(tipo|type|natureza|typ)(\s|$)/.test(key));
+  const debit = find((key) => /debito|debit|saida|outflow|ausgabe|soll|addebito|uscita/.test(key));
+  const credit = find((key) => /credito|credit|entrada|inflow|einnahme|haben|accredito|entrata/.test(key));
+  const amount = find((key) => /valor|amount|value|montante|importe|quantia|betrag|montant|importo/.test(key) && !/saldo|balance|taxa|fee|gebuhren/.test(key));
   if (amount === undefined && debit === undefined && credit === undefined) return null;
   const map: ColumnMap = { date };
   if (description !== undefined) map.description = description;

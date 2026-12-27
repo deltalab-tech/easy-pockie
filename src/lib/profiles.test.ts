@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState } from '../types';
 import { createInitialState } from '../data/defaults';
-import { translate } from './i18n';
+import { LANGUAGES, translate } from './i18n';
 import {
   LEGACY_STORAGE_KEY,
   PROFILES_INDEX_KEY,
@@ -193,11 +193,11 @@ describe('user profiles storage', () => {
     expect(kept?.driveLastSyncedAt).toBeNull();
   });
 
-  it('has user, profile and drive labels in all three languages', () => {
+  it('has user, profile and drive labels in all languages', () => {
     expect(translate('pt', 'type.transfer')).toBe('Transferência');
     expect(translate('en', 'type.transfer')).toBe('Transfer');
     expect(translate('es', 'type.transfer')).toBe('Transferencia');
-    for (const lang of ['pt', 'en', 'es'] as const) {
+    for (const lang of LANGUAGES) {
       expect(translate(lang, 'more.profile').length).toBeGreaterThan(0);
       expect(translate(lang, 'drive.deleteBackup').length).toBeGreaterThan(0);
       expect(translate(lang, 'drive.deleteDone').length).toBeGreaterThan(0);
@@ -206,8 +206,8 @@ describe('user profiles storage', () => {
     }
   });
 
-  it('has user and onboarding labels in all three languages', () => {
-    for (const lang of ['pt', 'en', 'es'] as const) {
+  it('has user and onboarding labels in all languages', () => {
+    for (const lang of LANGUAGES) {
       expect(translate(lang, 'users.chooseTitle').length).toBeGreaterThan(0);
       expect(translate(lang, 'users.create').length).toBeGreaterThan(0);
       expect(translate(lang, 'users.logout').length).toBeGreaterThan(0);
