@@ -17,6 +17,7 @@ import { ImportsPanel } from '../components/ImportsPanel';
 import { AiPanel } from '../components/AiPanel';
 import { AppLockCard } from '../components/AppLockCard';
 import { BtcDisplayToggle } from '../components/BtcDisplayToggle';
+import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 
 type Section = 'accounts' | 'categories' | 'imports' | 'ai' | 'profile' | 'settings';
 type CategoryTab = 'expense' | 'income' | 'tags';
@@ -204,6 +205,11 @@ export function More({ notify }: { notify: (message: string) => void }) {
           <small className="eyebrow">{t('more.eyebrow')}</small>
           <h1>{t('more.title')}</h1>
         </div>
+        {section === 'accounts' && (
+          <div className="screen-header-actions">
+            <ValuesVisibilityButton />
+          </div>
+        )}
       </header>
 
       <div className="section-tabs-wrap">

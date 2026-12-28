@@ -131,7 +131,8 @@ export function createEntryFromRecurring(rec: Recurring, date: string, state: Ap
   if (rec.type === 'transfer' && rec.toAccountId) {
     const toAccountCurrency = toAccount?.currency ?? fromCurrency;
     const toCurrency = rec.toCurrency || toAccountCurrency;
-    const amounts = transferAmounts({ opAmount, opCurrency, fee, feeMode, fromCurrency, toCurrency, toAccountCurrency, rates });
+    const feeCurrency = feeMode === 'deduct' ? toCurrency : opCurrency;
+    const amounts = transferAmounts({ opAmount, opCurrency, fee, feeCurrency, feeMode, fromCurrency, toCurrency, toAccountCurrency, rates });
     entry.amount = amounts.debit;
     entry.toAccountId = rec.toAccountId;
     entry.toAmount = amounts.credit;

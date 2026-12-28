@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { buildLookup, EntryRow } from '../components/EntryList';
 import { EntrySheet } from '../components/EntrySheet';
 import { EntryCalendar } from '../components/EntryCalendar';
+import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 import { Icon } from '../components/Icons';
 import { currentMonthKey, formatDateShort, formatDayLabel, monthLabel, todayISO } from '../lib/date';
 import { formatMoney } from '../lib/currencies';
@@ -146,9 +147,12 @@ export function Entries({
           </small>
           <h1>{t('entries.title')}</h1>
         </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={openNew}>
-          <Icon name="plus" size={18} /> {t('common.newMasc')}
-        </button>
+        <div className="screen-header-actions">
+          <ValuesVisibilityButton />
+          <button type="button" className="btn btn-primary btn-sm" onClick={openNew}>
+            <Icon name="plus" size={18} /> {t('common.newMasc')}
+          </button>
+        </div>
       </header>
 
       <div className="segmented small" role="tablist" aria-label={t('calendar.viewAria')}>

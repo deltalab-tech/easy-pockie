@@ -117,6 +117,14 @@ export function AccountSheet({
     if (next !== 'credit') setCreditPositive(false);
   };
 
+  const balanceNumber = Number(balanceText);
+  const creditSign: '+' | '-' | null =
+    type === 'credit' && balanceText.trim() !== '' && Number.isFinite(balanceNumber) && balanceNumber > 0
+      ? creditPositive
+        ? '+'
+        : '-'
+      : null;
+
   const handleSave = () => {
     const cleanName = name.trim();
     if (!cleanName) {
@@ -241,8 +249,8 @@ export function AccountSheet({
               currency={currency}
               placeholder={t('common.amountPlaceholder')}
               prefix={currencyInfo(currency).symbol}
+              sign={creditSign}
             />
-            {type === 'credit' && <small className="field-hint">{t('account.creditBalanceHint')}</small>}
           </label>
 
           {type === 'credit' && (

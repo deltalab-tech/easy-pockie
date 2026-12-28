@@ -8,11 +8,12 @@ import {
   normalizeAmountNumberInput,
   pressKeyAt,
   rawCaretForDisplayCaret,
+  rawCaretFromDisplay,
 } from './math';
 import { areMoneyValuesHidden, formatMoney, formatMoneyValue, setMoneyValuesHidden } from './currencies';
 import { normalizeCardAccountsForBackup, buildBackupSnapshot, restoreBackupSecrets } from './backup';
 import { normalizeAutoLockDelay, lockSettingsOf, LOCK_SETTINGS_RESET } from './appLock';
-import { netOperationAmount } from './exchange';
+import { feeCurrencyOf, netOperationAmount, transferAmounts } from './exchange';
 import { createEntryFromRecurring } from './recurring';
 import { buildReceiptMessages, parseReceiptDraft } from './receipt';
 import { buildCashflow } from './cashflow';
@@ -73,6 +74,17 @@ describe('localized amount typing', () => {
     expect(formatAmountExpression('12.', { group: ',', decimal: '.' })).toBe('12.');
   });
 
+  it('shows the currency decimal separator with padded decimal places while typing', () => {
+    const brl = { maxDecimals: 2, group: ',', decimal: '.', padDecimals: true };
+    expect(formatAmountExpression('1234', brl)).toBe('1,234.00');
+    expect(formatAmountExpression('1234.5', brl)).toBe('1,234.50');
+    expect(formatAmountExpression('12.', brl)).toBe('12.00');
+    expect(formatAmountExpression('1234', { maxDecimals: 0, group: ',', decimal: '.', padDecimals: true })).toBe('1,234');
+    expect(displayCaretForRaw('1234', 4, brl)).toBe(5);
+    expect(rawCaretFromDisplay('1234', 9, brl)).toBe(4);
+    expect(normalizeAmountNumberInput('1,2345.00', brl, '1,234.00')).toBe('12345.00');
+  });
+
   it('maps carets between raw and formatted values', () => {
     expect(displayCaretForRaw('1234', 4, { group: ',', decimal: '.' })).toBe(5);
     expect(displayCaretForRaw('1234', 1, { group: ',', decimal: '.' })).toBe(1);
@@ -123,6 +135,16 @@ describe('app lock inactivity delay', () => {
     expect(restored.settings.driveReconnectNoticeDismissed).toBe(true);
     expect(lockSettingsOf(state.settings).appLockAutoLockMs).toBe(0);
   });
+
+  it('keeps hide values by default as a local-only setting', () => {
+    const state = makeState({
+      settings: { ...makeState().settings, hideValuesByDefault: false },
+    });
+    const snapshot = buildBackupSnapshot(state);
+    expect(snapshot.settings.hideValuesByDefault).toBe(true);
+    const restored = restoreBackupSecrets(snapshot, state);
+    expect(restored.settings.hideValuesByDefault).toBe(false);
+  });
 });
 
 describe('credit card balances in backups', () => {
@@ -146,6 +168,29 @@ describe('fees on expenses and incomes', () => {
     expect(netOperationAmount('expense', 100, 5, 'deduct')).toBe(100);
     expect(netOperationAmount('income', 100, 5, 'add')).toBe(100);
     expect(netOperationAmount('income', 100, 5, 'deduct')).toBe(95);
+  });
+
+  it('uses the destination currency for fees deducted from the received transfer amount', () => {
+    const rates = { BRL: 1, USD: 5, EUR: 6 };
+    const amounts = transferAmounts({
+      opAmount: 100,
+      opCurrency: 'USD',
+      fee: 2,
+      feeCurrency: 'EUR',
+      feeMode: 'deduct',
+      fromCurrency: 'BRL',
+      toCurrency: 'EUR',
+      toAccountCurrency: 'EUR',
+      rates,
+    });
+    expect(amounts).toEqual({ debit: 500, credit: 81.33, toOpAmount: 81.33, fee: 2 });
+    expect(
+      feeCurrencyOf({ type: 'transfer', feeMode: 'deduct', opCurrency: 'USD', toCurrency: 'EUR', currency: 'BRL' }),
+    ).toBe('EUR');
+    expect(
+      feeCurrencyOf({ type: 'transfer', feeMode: 'add', opCurrency: 'USD', toCurrency: 'EUR', currency: 'BRL' }),
+    ).toBe('USD');
+    expect(feeCurrencyOf({ type: 'expense', feeMode: 'deduct', opCurrency: 'USD', currency: 'BRL' })).toBe('USD');
   });
 
   it('creates recurring expense and income entries with fees', () => {
@@ -243,6 +288,32 @@ describe('cash flow filters', () => {
     expect(byPeriod.months.map((row) => row.month)).toEqual(['2026-03', '2026-04']);
     expect(byPeriod.months.find((row) => row.month === '2026-03')?.expense).toBe(80);
     expect(byPeriod.months.find((row) => row.month === '2026-04')?.expense).toBe(40);
+  });
+
+  it('limits upcoming items by upcomingEnd independently from the month horizon', () => {
+    const extended = makeState({
+      ...state,
+      entries: [
+        ...state.entries,
+        makeEntry({ id: 'far', amount: 70, accountId: 'bank', categoryId: 'c-food', tags: ['t1'], date: '2026-07-20' }),
+      ],
+    });
+    const short = buildCashflow(extended, {
+      today,
+      pastMonths: 0,
+      futureMonths: 0,
+      upcomingEnd: '2026-06-13',
+    });
+    expect(short.upcoming.some((item) => item.entryId === 'far')).toBe(false);
+    expect(short.upcoming.some((item) => item.entryId === 'e4')).toBe(true);
+    const expanded = buildCashflow(extended, {
+      today,
+      pastMonths: 0,
+      futureMonths: 0,
+      upcomingEnd: '9999-12-31',
+    });
+    expect(expanded.upcoming.some((item) => item.entryId === 'far')).toBe(true);
+    expect(expanded.months.map((row) => row.month)).toEqual(['2026-03']);
   });
 });
 

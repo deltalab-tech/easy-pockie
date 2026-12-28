@@ -10,7 +10,7 @@ import {
   normalizeAmountExpression,
   parseAmountInput,
   pressKeyAt,
-  rawCaretForDisplayCaret,
+  rawCaretFromDisplay,
   type AmountInputFormat,
 } from '../lib/math';
 import { addDays, addMonthsClamped, formatDateShort, todayISO } from '../lib/date';
@@ -291,9 +291,15 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const amountValue = evaluateExpression(expression);
   const resolvedOpCurrency = opCurrency || entryCurrency;
   const resolvedToCurrency = toCurrency || toAccount?.currency || entryCurrency;
+  const feeCurrency = type === 'transfer' && feeMode === 'deduct' ? resolvedToCurrency : resolvedOpCurrency;
   const amountFormat = useMemo<AmountInputFormat>(() => {
     const separators = numberSeparators();
-    return { maxDecimals: currencyInfo(resolvedOpCurrency).decimals, group: separators.group, decimal: separators.decimal };
+    return {
+      maxDecimals: currencyInfo(resolvedOpCurrency).decimals,
+      group: separators.group,
+      decimal: separators.decimal,
+      padDecimals: true,
+    };
   }, [resolvedOpCurrency]);
   const formattedAmount = formatAmountExpression(expression, amountFormat);
   const feeValue = parseFeeInput(feeText);
@@ -360,6 +366,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
           opAmount: amountValue,
           opCurrency: resolvedOpCurrency,
           fee: feeValue,
+          feeCurrency,
           feeMode,
           fromCurrency: entryCurrency,
           toCurrency: resolvedToCurrency,
@@ -399,6 +406,21 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       : showRateInfo
         ? { kind: 'ok', text: '' }
         : null;
+
+  const handleFeeModeChange = (next: FeeMode) => {
+    setFeeMode(next);
+    if (type === 'transfer' && feeText.trim()) {
+      const nextCurrency = next === 'deduct' ? resolvedToCurrency : resolvedOpCurrency;
+      const separators = numberSeparators();
+      setFeeText(
+        normalizeAmountExpression(feeText, {
+          maxDecimals: currencyInfo(nextCurrency).decimals,
+          group: separators.group,
+          decimal: separators.decimal,
+        }),
+      );
+    }
+  };
 
   const handleTypeChange = (next: EntryType) => {
     setType(next);
@@ -449,8 +471,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     const active = input && document.activeElement === input;
     const selection = active
       ? {
-          start: rawCaretForDisplayCaret(input.value, input.selectionStart ?? input.value.length, amountFormat),
-          end: rawCaretForDisplayCaret(input.value, input.selectionEnd ?? input.value.length, amountFormat),
+          start: rawCaretFromDisplay(expression, input.selectionStart ?? input.value.length, amountFormat),
+          end: rawCaretFromDisplay(expression, input.selectionEnd ?? input.value.length, amountFormat),
         }
       : amountSelectionRef.current;
     const result = pressKeyAt(expression, key, selection, amountFormat.maxDecimals);
@@ -488,8 +510,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
 
   const rememberAmountSelection = (input: HTMLInputElement) => {
     amountSelectionRef.current = {
-      start: rawCaretForDisplayCaret(input.value, input.selectionStart ?? input.value.length, amountFormat),
-      end: rawCaretForDisplayCaret(input.value, input.selectionEnd ?? input.value.length, amountFormat),
+      start: rawCaretFromDisplay(expression, input.selectionStart ?? input.value.length, amountFormat),
+      end: rawCaretFromDisplay(expression, input.selectionEnd ?? input.value.length, amountFormat),
     };
   };
 
@@ -499,7 +521,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     const displayCaret = input.selectionStart ?? raw.length;
     const previousDisplay = formattedAmount;
     const normalized = normalizeAmountExpression(raw, amountFormat, previousDisplay);
-    const rawCaret = rawCaretForDisplayCaret(raw, displayCaret, amountFormat, previousDisplay);
+    const rawCaret = normalizeAmountExpression(raw.slice(0, displayCaret), amountFormat, previousDisplay).length;
     setError('');
     setExpression(normalized);
     amountSelectionRef.current = { start: rawCaret, end: rawCaret };
@@ -758,6 +780,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
           opAmount: value,
           opCurrency: resolvedOpCurrency,
           fee,
+          feeCurrency: effectiveFeeMode === 'deduct' ? resolvedToCurrency : resolvedOpCurrency,
           feeMode: effectiveFeeMode,
           fromCurrency: currency,
           toCurrency: resolvedToCurrency,
@@ -901,6 +924,12 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     }
     return [entry];
   }, [entry, state.entries]);
+  const allInstallmentEntries = useMemo(() => {
+    if (!entry?.installmentGroupId) return [] as Entry[];
+    return state.entries
+      .filter((item) => item.installmentGroupId === entry.installmentGroupId)
+      .sort((a, b) => (a.date === b.date ? (a.installmentNumber ?? 0) - (b.installmentNumber ?? 0) : a.date.localeCompare(b.date)));
+  }, [entry, state.entries]);
   const hasInstallmentScope = Boolean(entry?.installmentGroupId && entry.installmentNumber);
   const hasRecurringScope = Boolean(entry?.recurringId);
   const hasDeleteScope = hasInstallmentScope || hasRecurringScope;
@@ -921,9 +950,15 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
 
   const handleDeleteScope = (scope: string) => {
     if (!entry) return;
-    const following = scope === 'following';
-    store.deleteEntryScope(entry.id, following ? 'following' : 'single');
-    const count = following ? deleteFollowingEntries.length : 1;
+    const resolvedScope: 'single' | 'following' | 'all' =
+      scope === 'all' && hasInstallmentScope ? 'all' : scope === 'following' ? 'following' : 'single';
+    const count =
+      resolvedScope === 'all'
+        ? allInstallmentEntries.length
+        : resolvedScope === 'following'
+          ? deleteFollowingEntries.length
+          : 1;
+    store.deleteEntryScope(entry.id, resolvedScope);
     setDeleteScopeOpen(false);
     setConfirmDelete(false);
     notify?.(count > 1 ? t('entrySheet.deletedMany', { count }) : t('entrySheet.deleted'));
@@ -1084,14 +1119,14 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
               </div>
               <div className="fee-row">
                 <label className="labeled-input fee-field">
-                  <span>{t('entrySheet.feeLabel', { currency: resolvedOpCurrency })}</span>
+                  <span>{t('entrySheet.feeLabel', { currency: feeCurrency })}</span>
                   <MoneyInput
                     value={feeText}
                     onChange={setFeeText}
-                    currency={resolvedOpCurrency}
+                    currency={feeCurrency}
                     placeholder={t('entrySheet.feePlaceholder')}
                     ariaLabel={t('entrySheet.feeAria')}
-                    prefix={currencyInfo(resolvedOpCurrency).symbol}
+                    prefix={currencyInfo(feeCurrency).symbol}
                   />
                 </label>
                 <div className="fee-mode-control">
@@ -1101,7 +1136,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                       type="button"
                       className={feeMode === 'add' ? 'active' : ''}
                       aria-pressed={feeMode === 'add'}
-                      onClick={() => setFeeMode('add')}
+                      onClick={() => handleFeeModeChange('add')}
                     >
                       {t('entrySheet.feeOrigin')}
                     </button>
@@ -1109,7 +1144,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                       type="button"
                       className={feeMode === 'deduct' ? 'active' : ''}
                       aria-pressed={feeMode === 'deduct'}
-                      onClick={() => setFeeMode('deduct')}
+                      onClick={() => handleFeeModeChange('deduct')}
                     >
                       {t('entrySheet.feeDestiny')}
                     </button>
@@ -1600,6 +1635,20 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
             ),
             danger: true,
           },
+          ...(hasInstallmentScope
+            ? [
+                {
+                  value: 'all',
+                  label: t('entrySheet.deleteAllInstallments'),
+                  hint: t('entrySheet.deleteAllInstallmentsHint', {
+                    count: allInstallmentEntries.length,
+                    from: formatDateShort(allInstallmentEntries[0]?.date ?? entry?.date ?? today),
+                    to: formatDateShort(allInstallmentEntries[allInstallmentEntries.length - 1]?.date ?? entry?.date ?? today),
+                  }),
+                  danger: true,
+                },
+              ]
+            : []),
         ]}
         onSelect={handleDeleteScope}
         onCancel={() => setDeleteScopeOpen(false)}

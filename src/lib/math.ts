@@ -14,6 +14,7 @@ export interface AmountInputFormat {
   maxDecimals?: number;
   group?: string;
   decimal?: string;
+  padDecimals?: boolean;
 }
 
 function effectiveMaxDecimals(maxDecimals: number | undefined): number {
@@ -86,7 +87,7 @@ function normalizeNumericSegment(
       }
       if (hasDecimal) continue;
       hasDecimal = true;
-      out += '.';
+      out += out === '' ? '0.' : '.';
       continue;
     }
     if (allowOperators) {
@@ -135,30 +136,62 @@ export function normalizeExpressionInput(raw: string): string {
     .replace(/[^0-9.+−×÷]/g, '');
 }
 
-function groupIntegerDigits(digits: string, group: string): string {
-  if (!group || digits.length <= 3) return digits;
-  let out = '';
-  for (let index = 0; index < digits.length; index++) {
-    if (index > 0 && (digits.length - index) % 3 === 0) out += group;
-    out += digits[index];
-  }
-  return out;
-}
-
-function formatSegment(segment: string, options: AmountInputFormat): string {
+function buildAmountDisplay(raw: string, options: AmountInputFormat = {}): { display: string; positions: number[] } {
   const group = options.group ?? '';
   const decimal = options.decimal ?? '.';
-  const dotIndex = segment.indexOf('.');
-  const integer = dotIndex >= 0 ? segment.slice(0, dotIndex) : segment;
-  const fraction = dotIndex >= 0 ? segment.slice(dotIndex + 1) : null;
-  const grouped = groupIntegerDigits(integer, group);
-  if (fraction === null) return grouped;
-  return `${grouped}${decimal}${fraction}`;
+  const pad = options.padDecimals === true;
+  const maxDecimals = effectiveMaxDecimals(options.maxDecimals);
+  let display = '';
+  const positions: number[] = [0];
+  let rawIndex = 0;
+  const parts = raw.split(/([+−×÷])/);
+  for (const part of parts) {
+    if (part === '+' || part === '−' || part === '×' || part === '÷') {
+      display += part;
+      rawIndex++;
+      positions[rawIndex] = display.length;
+      continue;
+    }
+    const dotIndex = part.indexOf('.');
+    const integer = dotIndex >= 0 ? part.slice(0, dotIndex) : part;
+    const fraction = dotIndex >= 0 ? part.slice(dotIndex + 1) : null;
+    for (let index = 0; index < integer.length; index++) {
+      if (group && index > 0 && (integer.length - index) % 3 === 0) display += group;
+      display += integer[index];
+      rawIndex++;
+      positions[rawIndex] = display.length;
+    }
+    if (fraction !== null) {
+      display += decimal;
+      rawIndex++;
+      positions[rawIndex] = display.length;
+      const limited = pad ? fraction.slice(0, maxDecimals) : fraction;
+      for (let index = 0; index < limited.length; index++) {
+        display += limited[index];
+        rawIndex++;
+        positions[rawIndex] = display.length;
+      }
+      if (pad && limited.length < maxDecimals) display += '0'.repeat(maxDecimals - limited.length);
+    } else if (pad && maxDecimals > 0 && integer !== '') {
+      display += decimal + '0'.repeat(maxDecimals);
+    }
+  }
+  return { display, positions };
 }
 
 export function formatAmountExpression(raw: string, options: AmountInputFormat = {}): string {
-  const parts = raw.split(/([+−×÷])/);
-  return parts.map((part) => (part === '+' || part === '−' || part === '×' || part === '÷' ? part : formatSegment(part, options))).join('');
+  return buildAmountDisplay(raw, options).display;
+}
+
+export function rawCaretFromDisplay(raw: string, displayCaret: number, options: AmountInputFormat = {}): number {
+  const { display, positions } = buildAmountDisplay(raw, options);
+  const target = Math.max(0, Math.min(display.length, displayCaret));
+  let result = 0;
+  for (let index = 0; index < positions.length; index++) {
+    if (positions[index] <= target) result = index;
+    else break;
+  }
+  return Math.min(raw.length, result);
 }
 
 export function rawCaretForDisplayCaret(
@@ -180,42 +213,9 @@ export function rawCaretForDisplayCaret(
 
 export function displayCaretForRaw(raw: string, rawCaret: number, options: AmountInputFormat = {}): number {
   const target = Math.max(0, Math.min(raw.length, rawCaret));
-  const group = options.group ?? '';
-  const decimal = options.decimal ?? '.';
-  let display = '';
-  let rawIndex = 0;
-  let caret = target === 0 ? 0 : null;
-  const parts = raw.split(/([+−×÷])/);
-  for (const part of parts) {
-    if (part === '+' || part === '−' || part === '×' || part === '÷') {
-      if (caret === null && rawIndex === target) caret = display.length;
-      display += part;
-      rawIndex++;
-      if (caret === null && rawIndex === target) caret = display.length;
-      continue;
-    }
-    const dotIndex = part.indexOf('.');
-    const integer = dotIndex >= 0 ? part.slice(0, dotIndex) : part;
-    const fraction = dotIndex >= 0 ? part.slice(dotIndex + 1) : null;
-    for (let index = 0; index < integer.length; index++) {
-      if (caret === null && rawIndex === target) caret = display.length;
-      if (group && index > 0 && (integer.length - index) % 3 === 0) display += group;
-      display += integer[index];
-      rawIndex++;
-    }
-    if (fraction !== null) {
-      if (caret === null && rawIndex === target) caret = display.length;
-      display += decimal;
-      rawIndex++;
-      for (let index = 0; index < fraction.length; index++) {
-        if (caret === null && rawIndex === target) caret = display.length;
-        display += fraction[index];
-        rawIndex++;
-      }
-    }
-  }
-  if (caret === null || target >= raw.length) caret = display.length;
-  return Math.max(0, Math.min(display.length, caret));
+  const { display, positions } = buildAmountDisplay(raw, options);
+  const position = positions[target] ?? display.length;
+  return Math.max(0, Math.min(display.length, position));
 }
 
 function exceedsDecimals(expression: string, position: number, maxDecimals: number | undefined): boolean {

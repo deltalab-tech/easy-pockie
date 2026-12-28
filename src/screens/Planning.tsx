@@ -12,6 +12,7 @@ import { RecurringSheet } from '../components/RecurringSheet';
 import { EntrySheet } from '../components/EntrySheet';
 import { Icon } from '../components/Icons';
 import { ChoiceDialog } from '../components/Sheet';
+import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 
 export function Planning({
   monthKey,
@@ -86,15 +87,18 @@ export function Planning({
           <small className="eyebrow">{t('planning.eyebrow')}</small>
           <h1>{tab === 'budgets' ? t('planning.budgets') : t('planning.recurring')}</h1>
         </div>
-        {tab === 'budgets' ? (
-          <button type="button" className="btn btn-primary btn-sm" onClick={openNewBudget}>
-            <Icon name="plus" size={18} /> {t('common.newMasc')}
-          </button>
-        ) : (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setNewRecurringOpen(true)}>
-            <Icon name="plus" size={18} /> {t('common.newFem')}
-          </button>
-        )}
+        <div className="screen-header-actions">
+          <ValuesVisibilityButton />
+          {tab === 'budgets' ? (
+            <button type="button" className="btn btn-primary btn-sm" onClick={openNewBudget}>
+              <Icon name="plus" size={18} /> {t('common.newMasc')}
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setNewRecurringOpen(true)}>
+              <Icon name="plus" size={18} /> {t('common.newFem')}
+            </button>
+          )}
+        </div>
       </header>
 
       <div className="segmented" role="tablist" aria-label={t('planning.sectionAria')}>

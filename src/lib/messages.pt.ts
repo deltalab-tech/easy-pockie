@@ -6,7 +6,7 @@ export const pt = {
   'nav.dashboard': 'Resumo',
   'nav.entries': 'Lançamentos',
   'nav.planning': 'Planejar',
-  'nav.charts': 'Gráficos',
+  'nav.charts': 'Análises',
   'nav.more': 'Mais',
 
   'common.close': 'Fechar',
@@ -876,9 +876,9 @@ export const pt = {
   'lock.autoLock5': '5 minutos',
   'lock.autoLock10': '10 minutos',
   'lock.autoLockNever': 'Não bloquear automaticamente',
-  'account.creditBalanceHint': 'Para cartão de crédito, digite o valor devido como número positivo. Ele é salvo como saldo negativo. Use a opção abaixo para registrar saldo positivo.',
+  'account.creditBalanceHint': 'Para cartão de crédito, o saldo inicial aparece com sinal de menos por padrão.',
   'account.creditPositive': 'Saldo positivo',
-  'account.creditPositiveHint': 'Quando ativado, o saldo inicial digitado é salvo como positivo em vez de negativo.',
+  'account.creditPositiveHint': 'Quando ativado, o saldo inicial é exibido e salvo como saldo positivo.',
   'entrySheet.deleteScopeMessage': 'Escolha o que deseja excluir. Lançamentos passados já conferidos ou pagos são mantidos.',
   'entrySheet.deleteOnlyThis': 'Excluir somente este lançamento',
   'entrySheet.deleteOnlyThisHint': '{date} · {amount}',
@@ -916,7 +916,7 @@ export const pt = {
   'dashboard.showValues': 'Mostrar valores',
   'dashboard.hideValues': 'Ocultar valores',
   'more.hideValuesByDefault': 'Ocultar valores por padrão',
-  'more.hideValuesByDefaultHint': 'Começa com todos os valores monetários ocultos. O botão de olho no topo continua permitindo mostrar ou ocultar a qualquer momento.',
+  'more.hideValuesByDefaultHint': 'Começa com todos os valores monetários ocultos. O botão de olho em cada cabeçalho continua permitindo mostrar ou ocultar a qualquer momento. Esta preferência fica somente neste aparelho e não é sincronizada.',
   'more.moveAccountUp': 'Mover conta para cima',
   'more.moveAccountDown': 'Mover conta para baixo',
   'more.reorderHint': 'Use as setas para mudar a ordem das contas. Essa ordem é usada no seletor de conta ao lançar.',
@@ -937,6 +937,11 @@ export const pt = {
   'cashflow.filterTo': 'Data final',
   'cashflow.filterAll': 'Todos',
   'cashflow.clearFilters': 'Limpar filtros',
+  'entrySheet.deleteAllInstallments': 'Excluir todas as parcelas',
+  'entrySheet.deleteAllInstallmentsHint': '{count} parcelas · {from} a {to}',
+  'analysis.sectionsAria': 'Seções de análises',
+  'cashflow.expandFuture': 'Mostrar todos os lançamentos futuros',
+  'cashflow.collapseFuture': 'Mostrar menos',
 } as const;
 
 export type MessageKey = keyof typeof pt;

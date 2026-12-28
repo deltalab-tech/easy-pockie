@@ -25,6 +25,15 @@ export function feeModeOf(record: Pick<Entry | Recurring, 'feeMode'>): FeeMode {
   return record.feeMode === 'deduct' ? 'deduct' : 'add';
 }
 
+export function feeCurrencyOf(
+  record: Pick<Entry | Recurring, 'type' | 'feeMode' | 'opCurrency' | 'toCurrency' | 'currency'>,
+): string {
+  if (record.type === 'transfer' && feeModeOf(record) === 'deduct') {
+    return record.toCurrency || record.opCurrency || record.currency;
+  }
+  return record.opCurrency || record.currency;
+}
+
 export function convertCurrency(amount: number, fromCurrency: string, toCurrency: string, rates: Record<string, number>): number {
   if (fromCurrency === toCurrency) return roundAmount(amount, toCurrency);
   return roundAmount((amount * rateOrOne(rates, fromCurrency)) / rateOrOne(rates, toCurrency), toCurrency);
@@ -41,6 +50,7 @@ export function transferAmounts(params: {
   opAmount: number;
   opCurrency: string;
   fee?: number;
+  feeCurrency?: string;
   feeMode?: FeeMode;
   fromCurrency: string;
   toCurrency: string;
@@ -48,9 +58,14 @@ export function transferAmounts(params: {
   rates: Record<string, number>;
 }): TransferAmounts {
   const fee = Math.max(0, positiveRate(params.fee) ?? 0);
+  const feeCurrency = params.feeCurrency ?? params.opCurrency;
+  const feeInOpCurrency =
+    feeCurrency === params.opCurrency
+      ? fee
+      : (fee * rateOrOne(params.rates, feeCurrency)) / rateOrOne(params.rates, params.opCurrency);
   const mode: FeeMode = params.feeMode === 'deduct' ? 'deduct' : 'add';
-  const debitedOpAmount = mode === 'deduct' ? params.opAmount : params.opAmount + fee;
-  const receivedOpAmount = mode === 'deduct' ? Math.max(0, params.opAmount - fee) : params.opAmount;
+  const debitedOpAmount = mode === 'deduct' ? params.opAmount : params.opAmount + feeInOpCurrency;
+  const receivedOpAmount = mode === 'deduct' ? Math.max(0, params.opAmount - feeInOpCurrency) : params.opAmount;
   const debit = convertCurrency(debitedOpAmount, params.opCurrency, params.fromCurrency, params.rates);
   const toOpAmount = convertCurrency(receivedOpAmount, params.opCurrency, params.toCurrency, params.rates);
   const credit =

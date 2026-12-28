@@ -10,13 +10,13 @@ import { Onboarding } from './screens/Onboarding';
 import { Dashboard } from './screens/Dashboard';
 import { Entries } from './screens/Entries';
 import { Planning } from './screens/Planning';
-import { ChartsScreen } from './screens/ChartsScreen';
-import { CashflowScreen } from './screens/CashflowScreen';
+import { AnalysisScreen } from './screens/AnalysisScreen';
 import { More } from './screens/More';
 import { EntrySheet } from './components/EntrySheet';
 import { PendingSheet } from './components/PendingSheet';
 import { LockScreen } from './components/LockScreen';
 import { ConsentDialog } from './components/Sheet';
+import { ValuesVisibilityProvider } from './components/ValuesVisibility';
 import { Icon, type IconName } from './components/Icons';
 
 export type TabId = 'dashboard' | 'entries' | 'planning' | 'charts' | 'cashflow' | 'more';
@@ -182,7 +182,8 @@ function MainApp() {
   const driveCompare = store.drive.compare;
 
   return (
-    <div className="app-shell">
+    <ValuesVisibilityProvider hidden={valuesHidden} toggle={() => setValuesHidden((value) => !value)}>
+      <div className="app-shell">
       {duePending.length > 0 && (
         <div className="pending-alert" role="alert">
           <Icon name="calendar" size={18} />
@@ -205,7 +206,7 @@ function MainApp() {
           </button>
         </div>
       )}
-      <main className="app-main" key={tab === 'entries' ? 'entries' : tab}>
+      <main className="app-main" key={tab === 'entries' ? 'entries' : tab === 'charts' || tab === 'cashflow' ? 'analysis' : tab}>
         {tab === 'dashboard' && (
           <Dashboard
             monthKey={monthKey}
@@ -213,14 +214,20 @@ function MainApp() {
             onNavigate={navigate}
             onEditEntry={openEditEntry}
             notify={notify}
-            valuesHidden={valuesHidden}
-            onToggleValuesHidden={() => setValuesHidden((value) => !value)}
           />
         )}
         {tab === 'entries' && <Entries month={entriesMonth} setMonth={setEntriesMonth} onEditEntry={openEditEntry} notify={notify} />}
         {tab === 'planning' && <Planning monthKey={monthKey} setMonthKey={setMonthKey} notify={notify} />}
-        {tab === 'charts' && <ChartsScreen monthKey={monthKey} setMonthKey={setMonthKey} />}
-        {tab === 'cashflow' && <CashflowScreen onEditEntry={openEditEntry} notify={notify} />}
+        {(tab === 'charts' || tab === 'cashflow') && (
+          <AnalysisScreen
+            section={tab === 'cashflow' ? 'cashflow' : 'charts'}
+            onChangeSection={(section) => setTab(section)}
+            monthKey={monthKey}
+            setMonthKey={setMonthKey}
+            onEditEntry={openEditEntry}
+            notify={notify}
+          />
+        )}
         {tab === 'more' && <More notify={notify} />}
       </main>
 
@@ -290,10 +297,18 @@ function MainApp() {
                   : t('drive.compareSame')}
             </p>
             <div className="choice-list">
-              <button type="button" className="btn btn-primary choice-option" onClick={() => void handleDriveComparePush()}>
+              <button
+                type="button"
+                className={`btn ${driveCompare.remoteNewer ? 'btn-ghost' : 'btn-primary'} choice-option`}
+                onClick={() => void handleDriveComparePush()}
+              >
                 <strong>{t('drive.compareSend')}</strong>
               </button>
-              <button type="button" className="btn btn-ghost choice-option" onClick={() => void handleDriveComparePull()}>
+              <button
+                type="button"
+                className={`btn ${driveCompare.remoteNewer ? 'btn-primary' : 'btn-ghost'} choice-option`}
+                onClick={() => void handleDriveComparePull()}
+              >
                 <strong>{t('drive.compareReceive')}</strong>
               </button>
             </div>
@@ -306,7 +321,8 @@ function MainApp() {
           <Icon name="check" size={16} /> {toast.message}
         </div>
       )}
-    </div>
+      </div>
+    </ValuesVisibilityProvider>
   );
 }
 

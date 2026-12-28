@@ -21,6 +21,7 @@ export function buildBackupSnapshot(state: AppState, syncedAt?: number): AppStat
     ...state.settings,
     ...LOCK_SETTINGS_RESET,
     driveReconnectNoticeDismissed: false,
+    hideValuesByDefault: true,
   };
   if (syncedAt !== undefined) settings.driveLastSyncedAt = syncedAt;
   if (!keepKeys) {
@@ -37,6 +38,7 @@ export function restoreBackupSecrets(incoming: AppState, current: AppState | nul
       ...incoming.settings,
       aiOwnApiKey: incoming.settings.aiOwnApiKey || current.settings.aiOwnApiKey,
       driveReconnectNoticeDismissed: current.settings.driveReconnectNoticeDismissed,
+      hideValuesByDefault: current.settings.hideValuesByDefault,
       ...lockSettingsOf(current.settings),
     },
   };

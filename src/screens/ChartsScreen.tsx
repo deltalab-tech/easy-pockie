@@ -7,10 +7,19 @@ import { entryMainAmount, monthlyTotals } from '../lib/budgets';
 import { isRealizedEntry } from '../lib/entryStatus';
 import { formatMoney, roundAmount } from '../lib/currencies';
 import { useT } from '../lib/i18n';
+import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 
 const EXTRA_COLORS = ['#94A3B8', '#64748B', '#A16207', '#0E9AA7', '#D63384'];
 
-export function ChartsScreen({ monthKey, setMonthKey }: { monthKey: string; setMonthKey: (month: string) => void }) {
+export function ChartsScreen({
+  monthKey,
+  setMonthKey,
+  embedded = false,
+}: {
+  monthKey: string;
+  setMonthKey: (month: string) => void;
+  embedded?: boolean;
+}) {
   const { state } = useStore();
   const t = useT();
   const { entries, categories, settings, accounts } = state;
@@ -122,15 +131,8 @@ export function ChartsScreen({ monthKey, setMonthKey }: { monthKey: string; setM
 
   const monthName = monthLabel(monthKey);
 
-  return (
-    <div className="screen">
-      <header className="screen-header">
-        <div>
-          <small className="eyebrow">{t('charts.eyebrow')}</small>
-          <h1>{t('charts.title')}</h1>
-        </div>
-      </header>
-
+  const content = (
+    <>
       <MonthNav monthKey={monthKey} onChange={setMonthKey} />
 
       <section className="card">
@@ -234,6 +236,21 @@ export function ChartsScreen({ monthKey, setMonthKey }: { monthKey: string; setM
         </div>
         <p className="hint-line">{t('charts.notes', { currency: settings.mainCurrency })}</p>
       </section>
+    </>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <div className="screen">
+      <header className="screen-header">
+        <div>
+          <small className="eyebrow">{t('charts.eyebrow')}</small>
+          <h1>{t('nav.charts')}</h1>
+        </div>
+        <ValuesVisibilityButton />
+      </header>
+      {content}
     </div>
   );
 }

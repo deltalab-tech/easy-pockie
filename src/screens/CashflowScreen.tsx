@@ -9,12 +9,20 @@ import { LineChart } from '../components/Charts';
 import { EntrySheet } from '../components/EntrySheet';
 import { Icon } from '../components/Icons';
 
-export function CashflowScreen({ onEditEntry, notify }: { onEditEntry: (entry: Entry) => void; notify: (message: string) => void }) {
+export function CashflowScreen({
+  onEditEntry,
+  notify,
+  embedded = false,
+}: {
+  onEditEntry: (entry: Entry) => void;
+  notify: (message: string) => void;
+  embedded?: boolean;
+}) {
   const { state } = useStore();
   const t = useT();
   const { settings, accounts, categories, tags } = state;
-  const [futureMonths, setFutureMonths] = useState(6);
   const [addOpen, setAddOpen] = useState(false);
+  const [upcomingExpanded, setUpcomingExpanded] = useState(false);
   const [filterAccountId, setFilterAccountId] = useState('');
   const [filterCategoryId, setFilterCategoryId] = useState('');
   const [filterTagId, setFilterTagId] = useState('');
@@ -32,6 +40,7 @@ export function CashflowScreen({ onEditEntry, notify }: { onEditEntry: (entry: E
     [filterAccountId, filterCategoryId, filterTagId, filterFrom, filterTo],
   );
   const hasFilters = Boolean(filterAccountId || filterCategoryId || filterTagId || filterFrom || filterTo);
+  const hasDateFilter = Boolean(filterFrom || filterTo);
   const clearFilters = () => {
     setFilterAccountId('');
     setFilterCategoryId('');
@@ -40,31 +49,30 @@ export function CashflowScreen({ onEditEntry, notify }: { onEditEntry: (entry: E
     setFilterTo('');
   };
 
-  const result = useMemo(() => buildCashflow(state, { futureMonths, filters }), [state, futureMonths, filters]);
-  const { months, summary, upcoming } = result;
+  const projection = useMemo(
+    () => buildCashflow(state, { pastMonths: 0, futureMonths: 6, filters }),
+    [state, filters],
+  );
+  const monthly = useMemo(
+    () => buildCashflow(state, { pastMonths: 0, futureMonths: 3, filters }),
+    [state, filters],
+  );
+  const upcomingEnd = hasDateFilter || upcomingExpanded ? '9999-12-31' : addDays(todayISO(), 90);
+  const upcomingResult = useMemo(
+    () => buildCashflow(state, { pastMonths: 0, futureMonths: 0, filters, upcomingEnd }),
+    [state, filters, upcomingEnd],
+  );
+  const { summary } = projection;
+  const projectionMonths = projection.months;
+  const monthlyMonths = monthly.months;
+  const upcoming = upcomingResult.upcoming;
   const chartData = useMemo(
-    () => months.map((row) => ({ label: monthShortLabel(row.month), value: row.balance })),
-    [months],
+    () => projectionMonths.map((row) => ({ label: monthShortLabel(row.month), value: row.balance })),
+    [projectionMonths],
   );
 
-  return (
-    <div className="screen">
-      <header className="screen-header">
-        <div>
-          <small className="eyebrow">{t('cashflow.eyebrow')}</small>
-          <h1>{t('cashflow.title')}</h1>
-        </div>
-      </header>
-
-      <div className="segmented small" role="tablist" aria-label={t('cashflow.horizonAria')}>
-        <button type="button" role="tab" aria-selected={futureMonths === 6} className={futureMonths === 6 ? 'active' : ''} onClick={() => setFutureMonths(6)}>
-          {t('cashflow.horizon6')}
-        </button>
-        <button type="button" role="tab" aria-selected={futureMonths === 12} className={futureMonths === 12 ? 'active' : ''} onClick={() => setFutureMonths(12)}>
-          {t('cashflow.horizon12')}
-        </button>
-      </div>
-
+  const content = (
+    <>
       <section className="card cashflow-filters">
         <div className="card-head">
           <h2>{t('cashflow.filtersTitle')}</h2>
@@ -165,7 +173,7 @@ export function CashflowScreen({ onEditEntry, notify }: { onEditEntry: (entry: E
           <span className="muted small">{settings.mainCurrency}</span>
         </div>
         <div className="cf-month-list">
-          {months.map((row) => (
+          {monthlyMonths.map((row) => (
             <div key={row.month} className={`cf-month-row ${row.projected ? 'projected' : ''} ${row.current ? 'current' : ''}`}>
               <div className="cf-month-head">
                 <strong>{monthShortLabel(row.month)}</strong>
@@ -206,54 +214,61 @@ export function CashflowScreen({ onEditEntry, notify }: { onEditEntry: (entry: E
         {upcoming.length === 0 ? (
           <p className="muted center empty-inline">{t('cashflow.upcomingEmpty')}</p>
         ) : (
-          <>
-            <div className="cf-upcoming-list">
-              {upcoming.slice(0, 12).map((item) => {
-                const body = (
-                  <>
-                    <span className={`cf-upcoming-icon ${item.type}`}>
-                      <Icon name={item.origin === 'recurring' ? 'repeat' : item.type === 'income' ? 'arrowUp' : 'arrowDown'} size={16} />
-                    </span>
-                    <span className="cf-upcoming-main">
-                      <strong>{item.description || (item.type === 'income' ? t('type.income') : t('type.expense'))}</strong>
-                      <small>
-                        {formatDateShort(item.date)} · {item.origin === 'recurring' ? t('cashflow.upcomingRecurring') : t('cashflow.upcomingEntry')}
-                      </small>
-                    </span>
-                    <strong className={`cf-upcoming-amount ${item.type === 'income' ? 'income-text' : 'expense-text'}`}>
-                      {item.type === 'income' ? '+' : '−'}
-                      {formatMoney(item.amount, settings.mainCurrency)}
-                    </strong>
-                  </>
-                );
-                if (item.origin === 'entry' && item.entryId) {
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className="cf-upcoming-row"
-                      onClick={() => {
-                        const entry = state.entries.find((candidate) => candidate.id === item.entryId);
-                        if (entry) onEditEntry(entry);
-                      }}
-                    >
-                      {body}
-                    </button>
-                  );
-                }
+          <div className="cf-upcoming-list">
+            {upcoming.map((item) => {
+              const body = (
+                <>
+                  <span className={`cf-upcoming-icon ${item.type}`}>
+                    <Icon name={item.origin === 'recurring' ? 'repeat' : item.type === 'income' ? 'arrowUp' : 'arrowDown'} size={16} />
+                  </span>
+                  <span className="cf-upcoming-main">
+                    <strong>{item.description || (item.type === 'income' ? t('type.income') : t('type.expense'))}</strong>
+                    <small>
+                      {formatDateShort(item.date)} · {item.origin === 'recurring' ? t('cashflow.upcomingRecurring') : t('cashflow.upcomingEntry')}
+                    </small>
+                  </span>
+                  <strong className={`cf-upcoming-amount ${item.type === 'income' ? 'income-text' : 'expense-text'}`}>
+                    {item.type === 'income' ? '+' : '−'}
+                    {formatMoney(item.amount, settings.mainCurrency)}
+                  </strong>
+                </>
+              );
+              if (item.origin === 'entry' && item.entryId) {
                 return (
-                  <div key={item.key} className="cf-upcoming-row">
+                  <button
+                    key={item.key}
+                    type="button"
+                    className="cf-upcoming-row"
+                    onClick={() => {
+                      const entry = state.entries.find((candidate) => candidate.id === item.entryId);
+                      if (entry) onEditEntry(entry);
+                    }}
+                  >
                     {body}
-                  </div>
+                  </button>
                 );
-              })}
-            </div>
-            {upcoming.length > 12 && <p className="hint-line">{t('cashflow.moreUpcoming', { count: upcoming.length - 12 })}</p>}
-          </>
+              }
+              return (
+                <div key={item.key} className="cf-upcoming-row">
+                  {body}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {!hasDateFilter && (
+          <button type="button" className="link-btn cashflow-expand" onClick={() => setUpcomingExpanded((value) => !value)}>
+            <Icon name={upcomingExpanded ? 'down' : 'right'} size={14} />{' '}
+            {upcomingExpanded ? t('cashflow.collapseFuture') : t('cashflow.expandFuture')}
+          </button>
         )}
       </section>
 
       <EntrySheet open={addOpen} onClose={() => setAddOpen(false)} initialDate={addDays(todayISO(), 1)} notify={notify} />
-    </div>
+    </>
   );
+
+  if (embedded) return content;
+
+  return <div className="screen">{content}</div>;
 }

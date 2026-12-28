@@ -54,6 +54,7 @@ export interface CashflowOptions {
   pastMonths?: number;
   futureMonths?: number;
   filters?: CashflowFilters;
+  upcomingEnd?: string;
 }
 
 interface MonthLedger {
@@ -150,8 +151,9 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
   const lastMonth = candidateLastMonth < firstMonth ? firstMonth : candidateLastMonth;
   const [lastYear, lastMonthNumber] = lastMonth.split('-').map(Number);
   const lastDate = `${lastMonth}-${String(daysInMonth(lastYear, lastMonthNumber - 1)).padStart(2, '0')}`;
+  const upcomingEnd = options.upcomingEnd ?? lastDate;
   const cutoff30 = addDays(today, 30);
-  const scanEnd = lastDate > cutoff30 ? lastDate : cutoff30;
+  const scanEnd = [lastDate, cutoff30, upcomingEnd].reduce((latest, date) => (date > latest ? date : latest));
   const ledgers = new Map<string, MonthLedger>();
   const upcoming: CashflowItem[] = [];
   let opening = initialMain;
@@ -177,14 +179,13 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
     }
     if (month < firstMonth) {
       opening += signed;
-      continue;
+    } else if (month <= lastMonth) {
+      const ledger = ledgerFor(ledgers, month);
+      if (entry.type === 'income') ledger.income += value;
+      else ledger.expense += value;
+      if (isFuture || status === 'pending') ledger.hasFuture = true;
     }
-    if (month > lastMonth) continue;
-    const ledger = ledgerFor(ledgers, month);
-    if (entry.type === 'income') ledger.income += value;
-    else ledger.expense += value;
-    if (isFuture || status === 'pending') ledger.hasFuture = true;
-    if (isFuture) upcoming.push(entryItem(entry, roundAmount(value, mainCurrency)));
+    if (isFuture && entry.date <= upcomingEnd) upcoming.push(entryItem(entry, roundAmount(value, mainCurrency)));
   }
 
   let upcomingRecurring = 0;
@@ -192,7 +193,7 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
     if (!rec.active || rec.type === 'transfer' || !activeIds.has(rec.accountId)) continue;
     if (!matchesRecurringFilters(rec)) continue;
     const value = rec.amount * (rates[rec.currency] ?? 1);
-    const occurrences = recurringItems(rec, today, scanEnd, roundAmount(value, mainCurrency), 400);
+    const occurrences = recurringItems(rec, today, scanEnd, roundAmount(value, mainCurrency), 2000);
     for (const { date, item } of occurrences) {
       if (!inDateRange(date)) continue;
       const month = date.slice(0, 7);
@@ -204,6 +205,8 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
       }
       if (date <= lastDate) {
         upcomingRecurring++;
+      }
+      if (date <= upcomingEnd) {
         upcoming.push(item);
       }
       if (date <= cutoff30) {

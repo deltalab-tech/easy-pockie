@@ -4857,3 +4857,20 @@ button.cf-upcoming-row:active {
 .cashflow-filters .form-row + .form-row {
   margin-top: 8px;
 }
+
+.money-field-sign {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  flex-shrink: 0;
+  user-select: none;
+  margin-right: -4px;
+}
+
+.cashflow-expand {
+  margin-top: 10px;
+}
+
+.analysis-screen .section-tabs-wrap {
+  margin-bottom: 2px;
+}

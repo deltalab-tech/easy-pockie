@@ -4,7 +4,7 @@ import {
   displayCaretForRaw,
   formatAmountExpression,
   normalizeAmountNumberInput,
-  rawCaretForDisplayCaret,
+  rawCaretFromDisplay,
   type AmountInputFormat,
 } from '../lib/math';
 
@@ -16,6 +16,7 @@ export function MoneyInput({
   ariaLabel,
   className,
   prefix,
+  sign,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -24,10 +25,16 @@ export function MoneyInput({
   ariaLabel?: string;
   className?: string;
   prefix?: string;
+  sign?: '+' | '-' | null;
 }) {
   const options = useMemo<AmountInputFormat>(() => {
     const separators = numberSeparators();
-    return { maxDecimals: currencyInfo(currency).decimals, group: separators.group, decimal: separators.decimal };
+    return {
+      maxDecimals: currencyInfo(currency).decimals,
+      group: separators.group,
+      decimal: separators.decimal,
+      padDecimals: true,
+    };
   }, [currency]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
@@ -53,7 +60,7 @@ export function MoneyInput({
     const rawCaret = input.selectionStart ?? raw.length;
     const previousDisplay = display;
     const normalized = normalizeAmountNumberInput(raw, options, previousDisplay);
-    const mappedCaret = rawCaretForDisplayCaret(raw, rawCaret, options, previousDisplay);
+    const mappedCaret = normalizeAmountNumberInput(raw.slice(0, rawCaret), options, previousDisplay).length;
     pendingCaretRef.current = mappedCaret;
     onChange(normalized);
     const nextDisplay = formatAmountExpression(normalized, options);
@@ -72,6 +79,11 @@ export function MoneyInput({
         <span className="money-field-prefix" aria-hidden="true">
           {prefix}
         </span>
+        {sign && (
+          <span className="money-field-sign" aria-hidden="true">
+            {sign}
+          </span>
+        )}
         <input
           ref={inputRef}
           className="money-field-input"

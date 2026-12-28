@@ -109,7 +109,7 @@ export interface StoreValue {
   saveEntry: (entry: Entry) => void;
   setEntryStatus: (id: string, status: EntryStatus) => void;
   deleteEntry: (id: string) => void;
-  deleteEntryScope: (id: string, scope: 'single' | 'following') => void;
+  deleteEntryScope: (id: string, scope: 'single' | 'following' | 'all') => void;
   saveAccount: (account: Account) => void;
   moveAccount: (id: string, direction: -1 | 1) => void;
   deleteAccount: (id: string) => ActionResult;
@@ -156,6 +156,7 @@ function stateSignature(state: AppState | null): string {
       appLockCredentialId: '',
       appLockAutoLockMs: 0,
       driveReconnectNoticeDismissed: false,
+      hideValuesByDefault: true,
       dataUpdatedAt: null,
     },
   });
@@ -185,7 +186,6 @@ function contentSignature(state: AppState): string {
       aiOwnModel: settings.aiOwnModel,
       backupIncludeAiKeys: settings.backupIncludeAiKeys,
       sampleDataActive: settings.sampleDataActive,
-      hideValuesByDefault: settings.hideValuesByDefault,
     },
   });
 }
@@ -1062,7 +1062,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (!target) return prev;
           const removeIds = new Set<string>([id]);
           let removeRecurringId: string | null = null;
-          if (scope === 'following') {
+          if (scope === 'all') {
+            if (target.installmentGroupId) {
+              for (const entry of prev.entries) {
+                if (entry.installmentGroupId === target.installmentGroupId) removeIds.add(entry.id);
+              }
+            } else if (target.recurringId) {
+              removeRecurringId = target.recurringId;
+              for (const entry of prev.entries) {
+                if (entry.recurringId === target.recurringId) removeIds.add(entry.id);
+              }
+            }
+          } else if (scope === 'following') {
             if (target.installmentGroupId && target.installmentNumber) {
               for (const entry of prev.entries) {
                 if (
