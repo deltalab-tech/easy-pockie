@@ -3,7 +3,8 @@ import type { Entry } from './types';
 import { StoreProvider, useEffectiveTheme, useStore } from './store';
 import { currentMonthKey, todayISO } from './lib/date';
 import { isDuePendingEntry } from './lib/entryStatus';
-import { localeFor, useT, type MessageKey } from './lib/i18n';
+import { getLocale, localeFor, useT, type MessageKey } from './lib/i18n';
+import { setMoneyValuesHidden } from './lib/currencies';
 import { detectDevice } from './lib/device';
 import { Onboarding } from './screens/Onboarding';
 import { Dashboard } from './screens/Dashboard';
@@ -15,6 +16,7 @@ import { More } from './screens/More';
 import { EntrySheet } from './components/EntrySheet';
 import { PendingSheet } from './components/PendingSheet';
 import { LockScreen } from './components/LockScreen';
+import { ConsentDialog } from './components/Sheet';
 import { Icon, type IconName } from './components/Icons';
 
 export type TabId = 'dashboard' | 'entries' | 'planning' | 'charts' | 'cashflow' | 'more';
@@ -49,7 +51,38 @@ function MainApp() {
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
   const [today, setToday] = useState(() => todayISO());
   const [pendingOpen, setPendingOpen] = useState(false);
+  const [valuesHidden, setValuesHidden] = useState(state.settings.hideValuesByDefault);
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  const [driveNoticeOpen, setDriveNoticeOpen] = useState(false);
   const seenDueIdsRef = useRef<Set<string>>(new Set());
+  const driveNoticeShownRef = useRef(false);
+
+  useEffect(() => {
+    setValuesHidden(state.settings.hideValuesByDefault);
+  }, [state.settings.hideValuesByDefault]);
+
+  useEffect(() => {
+    const updateOnline = () => setOnline(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+    window.addEventListener('online', updateOnline);
+    window.addEventListener('offline', updateOnline);
+    return () => {
+      window.removeEventListener('online', updateOnline);
+      window.removeEventListener('offline', updateOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!store.drive.needsReconnect) {
+      driveNoticeShownRef.current = false;
+      setDriveNoticeOpen(false);
+      return;
+    }
+    if (!online || state.settings.driveReconnectNoticeDismissed || driveNoticeShownRef.current) return;
+    driveNoticeShownRef.current = true;
+    setDriveNoticeOpen(true);
+  }, [store.drive.needsReconnect, online, state.settings.driveReconnectNoticeDismissed]);
+
+  setMoneyValuesHidden(valuesHidden);
 
   const duePending = useMemo(
     () => state.entries.filter((entry) => isDuePendingEntry(entry, today)),
@@ -122,6 +155,32 @@ function MainApp() {
     else if (result.error) notify(result.error);
   };
 
+  const handleDriveNoticeConnect = async (dontShowAgain: boolean) => {
+    if (dontShowAgain) store.updateSettings({ driveReconnectNoticeDismissed: true });
+    setDriveNoticeOpen(false);
+    const result = await store.connectDrive();
+    if (result.ok) notify(t('drive.connected'));
+    else if (result.error) notify(result.error);
+  };
+
+  const handleDriveComparePush = async () => {
+    store.clearDriveCompare();
+    const result = await store.pushDrive();
+    if (result.ok) notify(t('drive.pushDone'));
+    else if (result.error) notify(result.error);
+  };
+
+  const handleDriveComparePull = async () => {
+    store.clearDriveCompare();
+    const result = await store.pullDrive();
+    if (result.ok) notify(t('drive.pullDone'));
+    else if (result.error) notify(result.error);
+  };
+
+  const formatCompareTime = (timestamp: number | null): string =>
+    timestamp ? new Date(timestamp).toLocaleString(getLocale()) : t('drive.compareUnknownTime');
+  const driveCompare = store.drive.compare;
+
   return (
     <div className="app-shell">
       {duePending.length > 0 && (
@@ -147,7 +206,17 @@ function MainApp() {
         </div>
       )}
       <main className="app-main" key={tab === 'entries' ? 'entries' : tab}>
-        {tab === 'dashboard' && <Dashboard monthKey={monthKey} setMonthKey={setMonthKey} onNavigate={navigate} onEditEntry={openEditEntry} notify={notify} />}
+        {tab === 'dashboard' && (
+          <Dashboard
+            monthKey={monthKey}
+            setMonthKey={setMonthKey}
+            onNavigate={navigate}
+            onEditEntry={openEditEntry}
+            notify={notify}
+            valuesHidden={valuesHidden}
+            onToggleValuesHidden={() => setValuesHidden((value) => !value)}
+          />
+        )}
         {tab === 'entries' && <Entries month={entriesMonth} setMonth={setEntriesMonth} onEditEntry={openEditEntry} notify={notify} />}
         {tab === 'planning' && <Planning monthKey={monthKey} setMonthKey={setMonthKey} notify={notify} />}
         {tab === 'charts' && <ChartsScreen monthKey={monthKey} setMonthKey={setMonthKey} />}
@@ -180,6 +249,57 @@ function MainApp() {
 
       <EntrySheet open={sheetOpen} onClose={() => setSheetOpen(false)} entry={editingEntry} notify={notify} />
       <PendingSheet open={pendingOpen} onClose={closePending} entries={duePending} notify={notify} />
+
+      <ConsentDialog
+        open={driveNoticeOpen}
+        title={t('drive.noticeTitle')}
+        message={t('drive.noticeMessage')}
+        checkboxLabel={t('consent.dontShowAgain')}
+        cancelLabel={t('drive.noticeIgnore')}
+        confirmLabel={t('drive.noticeConnect')}
+        onCancel={(dontShowAgain) => {
+          if (dontShowAgain) store.updateSettings({ driveReconnectNoticeDismissed: true });
+          setDriveNoticeOpen(false);
+        }}
+        onConfirm={(dontShowAgain) => {
+          void handleDriveNoticeConnect(dontShowAgain);
+        }}
+      />
+
+      {driveCompare && (
+        <div className="sheet-backdrop center-dialog">
+          <section className="dialog" role="dialog" aria-modal="true" aria-label={t('drive.compareTitle')}>
+            <h3>{t('drive.compareTitle')}</h3>
+            <p>{t('drive.compareMessage')}</p>
+            <div className="compare-times">
+              <div>
+                <small>{t('drive.compareLocal')}</small>
+                <strong>{formatCompareTime(driveCompare.localModifiedAt)}</strong>
+              </div>
+              <div>
+                <small>{t('drive.compareRemote')}</small>
+                <strong>{formatCompareTime(driveCompare.remoteModifiedAt)}</strong>
+              </div>
+            </div>
+            <p className="compare-newer">
+              {driveCompare.remoteNewer
+                ? t('drive.compareRemoteNewer')
+                : driveCompare.localModifiedAt !== null &&
+                    (driveCompare.remoteModifiedAt === null || driveCompare.localModifiedAt > driveCompare.remoteModifiedAt)
+                  ? t('drive.compareLocalNewer')
+                  : t('drive.compareSame')}
+            </p>
+            <div className="choice-list">
+              <button type="button" className="btn btn-primary choice-option" onClick={() => void handleDriveComparePush()}>
+                <strong>{t('drive.compareSend')}</strong>
+              </button>
+              <button type="button" className="btn btn-ghost choice-option" onClick={() => void handleDriveComparePull()}>
+                <strong>{t('drive.compareReceive')}</strong>
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {toast && (
         <div className="toast" role="status" key={toast.id}>
@@ -219,9 +339,18 @@ function AppRouter() {
     document.title = t('app.title');
   }, [t]);
 
-  if (!hydrated) return <Splash />;
-  if (store.needsOnboarding) return <Onboarding />;
-  if (store.loggedOut || store.locked) return <LockScreen />;
+  if (!hydrated) {
+    setMoneyValuesHidden(false);
+    return <Splash />;
+  }
+  if (store.needsOnboarding) {
+    setMoneyValuesHidden(false);
+    return <Onboarding />;
+  }
+  if (store.loggedOut || store.locked) {
+    setMoneyValuesHidden(false);
+    return <LockScreen />;
+  }
   return <MainApp key={store.users.find((user) => user.isActive)?.id ?? 'main'} />;
 }
 

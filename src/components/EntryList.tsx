@@ -37,10 +37,13 @@ export function EntryRow({
   if (entry.location) metaParts.push(entry.location);
   const sign = entry.type === 'expense' ? '−' : entry.type === 'income' ? '+' : '';
   const converted = entry.type !== 'transfer' && entry.currency !== mainCurrency ? entryMainAmount(entry) : null;
-  const opCurrency = entry.opCurrency && entry.opCurrency !== entry.currency ? entry.opCurrency : null;
-  const opAmount = opCurrency && typeof entry.opAmount === 'number' && Number.isFinite(entry.opAmount) ? entry.opAmount : null;
-  const hasOp = opCurrency !== null && opAmount !== null;
   const fee = typeof entry.fee === 'number' && Number.isFinite(entry.fee) && entry.fee > 0 ? entry.fee : 0;
+  const rawOpCurrency = entry.opCurrency || entry.currency;
+  const rawOpAmount = typeof entry.opAmount === 'number' && Number.isFinite(entry.opAmount) ? entry.opAmount : null;
+  const showOperation = rawOpAmount !== null && (entry.type === 'transfer' || entry.opCurrency !== entry.currency || fee > 0);
+  const opCurrency = showOperation ? rawOpCurrency : null;
+  const opAmount = showOperation ? rawOpAmount : null;
+  const hasOp = opCurrency !== null && opAmount !== null;
   const displayAmount = entry.type !== 'transfer' && hasOp && opAmount !== null && opCurrency !== null ? formatMoney(opAmount, opCurrency) : formatMoney(entry.amount, entry.currency);
   const today = todayISO();
   const status = entryStatus(entry);
@@ -91,12 +94,21 @@ export function EntryRow({
           {sign}
           {displayAmount}
         </strong>
-        {entry.type !== 'transfer' && hasOp && <small>= {formatMoney(entry.amount, entry.currency)}</small>}
+        {entry.type !== 'transfer' &&
+          hasOp &&
+          (entry.opCurrency !== entry.currency || Math.abs(entry.amount - (rawOpAmount ?? entry.amount)) > 0.005) && (
+            <small>= {formatMoney(entry.amount, entry.currency)}</small>
+          )}
         {converted !== null && <small>≈ {formatMoney(converted, mainCurrency)}</small>}
         {entry.type === 'transfer' && (hasOp || fee > 0) && (
           <small>
             {formatMoney(opAmount ?? entry.amount, opCurrency ?? entry.currency)}
             {fee > 0 ? ` ${feeModeOf(entry) === 'deduct' ? '−' : '+'} ${formatMoney(fee, opCurrency ?? entry.currency)} ${t('entry.feeWord')}` : ''}
+          </small>
+        )}
+        {entry.type !== 'transfer' && fee > 0 && (
+          <small>
+            {formatMoney(fee, opCurrency ?? entry.currency)} {t('entry.feeWord')}
           </small>
         )}
         {entry.type === 'transfer' && toAccount && entry.toAmount !== undefined && toAccount.currency !== entry.currency && (

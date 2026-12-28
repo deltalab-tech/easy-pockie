@@ -41,7 +41,9 @@ export type IconName =
   | 'user'
   | 'lock'
   | 'keyboard'
-  | 'fingerprint';
+  | 'fingerprint'
+  | 'eye'
+  | 'eyeOff';
 
 const PATHS: Record<IconName, string> = {
   home: 'M3 10.5 12 3l9 7.5M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5',
@@ -85,6 +87,8 @@ const PATHS: Record<IconName, string> = {
   lock: 'M6 10.5h12a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1ZM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14v3',
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M17 10h.01M8 14h8',
   fingerprint: 'M7 8.5a6 6 0 0 1 10 4M5.5 12.5c0-1 .2-1.8.5-2.5M9 13a3 3 0 0 1 6 0c0 2.5-.5 4.5-1.5 6M12 13v3.5c0 1.5-.3 3-1 4.5M7.5 15.5c0 2-.5 3.5-1.5 4.5M15.5 19.5c.5-1 .8-2 1-3.5',
+  eye: 'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12Zm9.5-3a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z',
+  eyeOff: 'M3 3l18 18M10.6 5.6A10.4 10.4 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17.5 17.5 0 0 1-3.4 4.1M6.4 7.5A16.8 16.8 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.4 0 2.7-.3 3.9-.8M9.9 9.9a3 3 0 0 0 4.2 4.2',
 };
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {

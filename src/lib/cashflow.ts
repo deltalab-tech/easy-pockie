@@ -41,10 +41,19 @@ export interface CashflowResult {
   upcoming: CashflowItem[];
 }
 
+export interface CashflowFilters {
+  accountId?: string;
+  categoryId?: string;
+  tagId?: string;
+  fromDate?: string;
+  toDate?: string;
+}
+
 export interface CashflowOptions {
   today?: string;
   pastMonths?: number;
   futureMonths?: number;
+  filters?: CashflowFilters;
 }
 
 interface MonthLedger {
@@ -118,12 +127,27 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
   const currentMonth = today.slice(0, 7);
   const pastMonths = Math.max(0, Math.floor(options.pastMonths ?? 5));
   const futureMonths = Math.max(0, Math.floor(options.futureMonths ?? 6));
+  const filters = options.filters ?? {};
+  const fromDate = filters.fromDate ?? '';
+  const toDate = filters.toDate ?? '';
+  const inDateRange = (date: string) => (!fromDate || date >= fromDate) && (!toDate || date <= toDate);
+  const matchesEntryFilters = (entry: Entry) =>
+    (!filters.accountId || entry.accountId === filters.accountId) &&
+    (!filters.categoryId || entry.categoryId === filters.categoryId) &&
+    (!filters.tagId || entry.tags.includes(filters.tagId)) &&
+    inDateRange(entry.date);
+  const matchesRecurringFilters = (rec: Recurring) =>
+    (!filters.accountId || rec.accountId === filters.accountId) &&
+    (!filters.categoryId || rec.categoryId === filters.categoryId) &&
+    (!filters.tagId || rec.tags.includes(filters.tagId));
   const { rates, mainCurrency } = state.settings;
   const activeIds = activeAccountIds(state);
   const activeAccounts = state.accounts.filter((account) => !account.archived);
-  const initialMain = activeAccounts.reduce((sum, account) => sum + account.initialBalance * (rates[account.currency] ?? 1), 0);
-  const firstMonth = addMonthsToKey(currentMonth, -pastMonths);
-  const lastMonth = addMonthsToKey(currentMonth, futureMonths);
+  const baselineAccounts = filters.accountId ? activeAccounts.filter((account) => account.id === filters.accountId) : activeAccounts;
+  const initialMain = baselineAccounts.reduce((sum, account) => sum + account.initialBalance * (rates[account.currency] ?? 1), 0);
+  const firstMonth = fromDate ? fromDate.slice(0, 7) : addMonthsToKey(currentMonth, -pastMonths);
+  const candidateLastMonth = toDate ? toDate.slice(0, 7) : addMonthsToKey(currentMonth, futureMonths);
+  const lastMonth = candidateLastMonth < firstMonth ? firstMonth : candidateLastMonth;
   const [lastYear, lastMonthNumber] = lastMonth.split('-').map(Number);
   const lastDate = `${lastMonth}-${String(daysInMonth(lastYear, lastMonthNumber - 1)).padStart(2, '0')}`;
   const cutoff30 = addDays(today, 30);
@@ -138,6 +162,7 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
 
   for (const entry of state.entries) {
     if (entry.type === 'transfer' || !activeIds.has(entry.accountId)) continue;
+    if (!matchesEntryFilters(entry)) continue;
     const status = entryStatus(entry);
     if (status === 'not_done') continue;
     const month = entry.date.slice(0, 7);
@@ -165,9 +190,11 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
   let upcomingRecurring = 0;
   for (const rec of state.recurring) {
     if (!rec.active || rec.type === 'transfer' || !activeIds.has(rec.accountId)) continue;
+    if (!matchesRecurringFilters(rec)) continue;
     const value = rec.amount * (rates[rec.currency] ?? 1);
     const occurrences = recurringItems(rec, today, scanEnd, roundAmount(value, mainCurrency), 400);
     for (const { date, item } of occurrences) {
+      if (!inDateRange(date)) continue;
       const month = date.slice(0, 7);
       if (month >= firstMonth && month <= lastMonth) {
         const ledger = ledgerFor(ledgers, month);
@@ -188,8 +215,10 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
 
   const months: CashflowMonth[] = [];
   let running = opening;
-  for (let offset = -pastMonths; offset <= futureMonths; offset++) {
-    const month = addMonthsToKey(currentMonth, offset);
+  let monthCursor = firstMonth;
+  let guard = 0;
+  while (monthCursor <= lastMonth && guard < 600) {
+    const month = monthCursor;
     const ledger = ledgers.get(month) ?? { income: 0, expense: 0, hasFuture: false };
     const income = roundAmount(ledger.income, mainCurrency);
     const expense = roundAmount(ledger.expense, mainCurrency);
@@ -205,6 +234,8 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
       current: month === currentMonth,
       includesFuture: month <= currentMonth && ledger.hasFuture,
     });
+    monthCursor = addMonthsToKey(monthCursor, 1);
+    guard++;
   }
 
   upcoming.sort((a, b) => {

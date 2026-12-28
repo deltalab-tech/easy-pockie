@@ -22,12 +22,16 @@ export function Dashboard({
   onNavigate,
   onEditEntry,
   notify,
+  valuesHidden,
+  onToggleValuesHidden,
 }: {
   monthKey: string;
   setMonthKey: (month: string) => void;
   onNavigate: (tab: TabId, options?: { month?: string }) => void;
   onEditEntry: (entry: Entry) => void;
   notify: (message: string) => void;
+  valuesHidden: boolean;
+  onToggleValuesHidden: () => void;
 }) {
   const store = useStore();
   const { state } = store;
@@ -78,9 +82,21 @@ export function Dashboard({
           </small>
           <h1>{t('dashboard.title')}</h1>
         </div>
-        <button type="button" className="icon-btn" onClick={() => onNavigate('more')} aria-label={t('dashboard.settingsAria')}>
-          <Icon name="settings" size={22} />
-        </button>
+        <div className="screen-header-actions">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onToggleValuesHidden}
+            aria-label={valuesHidden ? t('dashboard.showValues') : t('dashboard.hideValues')}
+            title={valuesHidden ? t('dashboard.showValues') : t('dashboard.hideValues')}
+            aria-pressed={valuesHidden}
+          >
+            <Icon name={valuesHidden ? 'eyeOff' : 'eye'} size={22} />
+          </button>
+          <button type="button" className="icon-btn" onClick={() => onNavigate('more')} aria-label={t('dashboard.settingsAria')}>
+            <Icon name="settings" size={22} />
+          </button>
+        </div>
       </header>
 
       {settings.sampleDataActive && (

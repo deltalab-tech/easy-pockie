@@ -8,6 +8,7 @@ import { parseAmountInput } from '../lib/math';
 import { useT } from '../lib/i18n';
 import { Icon } from './Icons';
 import { ConfirmDialog, OptionSheet, Sheet } from './Sheet';
+import { MoneyInput } from './MoneyInput';
 
 export function BudgetSheet({
   open,
@@ -39,7 +40,7 @@ export function BudgetSheet({
     setConfirmDelete(false);
     if (budget) {
       setCategoryKey(budget.categoryId ?? 'overall');
-      setAmountText(String(budget.amount).replace('.', ','));
+      setAmountText(String(budget.amount));
       setStartMonth(budget.startMonth);
       setEndMonth(budget.endMonth ?? '');
     } else {
@@ -125,17 +126,14 @@ export function BudgetSheet({
 
           <label className="labeled-input">
             <span>{t('budget.monthlyLimit', { currency: currencyInfo(settings.mainCurrency).code })}</span>
-            <div className="money-input">
-              <span>{currencyInfo(settings.mainCurrency).symbol}</span>
-              <input
-                className="text-input"
-                inputMode="decimal"
-                value={amountText}
-                onChange={(event) => setAmountText(event.target.value)}
-                placeholder={t('common.amountPlaceholder')}
-                aria-label={t('budget.monthlyLimitAria')}
-              />
-            </div>
+            <MoneyInput
+              value={amountText}
+              onChange={setAmountText}
+              currency={settings.mainCurrency}
+              placeholder={t('common.amountPlaceholder')}
+              ariaLabel={t('budget.monthlyLimitAria')}
+              prefix={currencyInfo(settings.mainCurrency).symbol}
+            />
             <small className="field-hint">{t('budget.example', { amount: formatMoney(500, settings.mainCurrency) })}</small>
           </label>
 

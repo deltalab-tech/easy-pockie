@@ -2,7 +2,7 @@ import type { AppState, Entry } from '../types';
 import { accountBalances, totalBalanceMain } from './stats';
 import { budgetStatuses, entryMainAmount } from './budgets';
 import { addMonthsToKey, currentMonthKey, todayISO } from './date';
-import { formatMoney } from './currencies';
+import { formatMoney, formatMoneyValue } from './currencies';
 import { translate, type Language } from './i18n';
 import { normalizeText } from './parse';
 import { parseJsonFromText, type AiMessage } from './ai';
@@ -74,7 +74,8 @@ function entryTypeLabel(entry: Entry, lang: Language): string {
   return translate(lang, 'type.expense');
 }
 
-export function detectLocalIssues(state: AppState): Issue[] {
+export function detectLocalIssues(state: AppState, options: { raw?: boolean } = {}): Issue[] {
+  const money = options.raw ? formatMoneyValue : formatMoney;
   const lang = state.settings.language;
   const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(lang, key, vars);
   const issues: Issue[] = [];
@@ -102,7 +103,7 @@ export function detectLocalIssues(state: AppState): Issue[] {
       title: t('issues.duplicateTitle'),
       detail: t('issues.duplicateDetail', {
         description: entry.description || t('common.uncategorized'),
-        amount: formatMoney(entry.amount, entry.currency),
+        amount: money(entry.amount, entry.currency),
         date: entry.date,
       }),
       suggestion,
@@ -172,8 +173,8 @@ export function detectLocalIssues(state: AppState): Issue[] {
           title: t('issues.receiptMismatchTitle'),
           detail: t('issues.receiptMismatchDetail', {
             description: entry.description || receipt.merchant,
-            receiptTotal: formatMoney(receipt.total, receipt.currency),
-            entryTotal: formatMoney(entry.amount, entry.currency),
+            receiptTotal: money(receipt.total, receipt.currency),
+            entryTotal: money(entry.amount, entry.currency),
           }),
           suggestion: receiptMismatchSuggestion,
           entryId: entry.id,
@@ -205,7 +206,7 @@ export function detectLocalIssues(state: AppState): Issue[] {
         id: `local-credit-${account.id}`,
         severity: 'warning',
         title: t('issues.creditOpenTitle'),
-        detail: t('issues.creditOpenDetail', { account: account.name, amount: formatMoney(Math.abs(balance), account.currency) }),
+        detail: t('issues.creditOpenDetail', { account: account.name, amount: money(Math.abs(balance), account.currency) }),
         suggestion: t('issues.creditOpenSuggestion'),
         source: 'local',
       });
@@ -214,7 +215,7 @@ export function detectLocalIssues(state: AppState): Issue[] {
         id: `local-negative-${account.id}`,
         severity: 'warning',
         title: t('issues.negativeBalanceTitle'),
-        detail: t('issues.negativeBalanceDetail', { account: account.name, amount: formatMoney(balance, account.currency) }),
+        detail: t('issues.negativeBalanceDetail', { account: account.name, amount: money(balance, account.currency) }),
         suggestion: t('issues.negativeBalanceSuggestion'),
         source: 'local',
       });
@@ -231,8 +232,8 @@ export function detectLocalIssues(state: AppState): Issue[] {
       title: t('issues.budgetOverTitle'),
       detail: t('issues.budgetOverDetail', {
         category: categoryName,
-        spent: formatMoney(status.spent, state.settings.mainCurrency),
-        limit: formatMoney(status.budget.amount, state.settings.mainCurrency),
+        spent: money(status.spent, state.settings.mainCurrency),
+        limit: money(status.budget.amount, state.settings.mainCurrency),
       }),
       suggestion: t('issues.budgetOverSuggestion'),
       source: 'local',
@@ -328,7 +329,7 @@ function summarizeEntries(state: AppState, limit = 120): string {
       return [
         entry.date,
         entryTypeLabel(entry, lang),
-        formatMoney(entry.amount, entry.currency),
+        formatMoneyValue(entry.amount, entry.currency),
         accounts.get(entry.accountId) ?? entry.accountId,
         category,
         entry.description,
@@ -342,7 +343,7 @@ function accountLines(state: AppState, metrics: EvaluationMetrics): string {
   return metrics.accounts
     .map((account) => {
       const kind = translate(lang, `accountType.${account.type}` as Parameters<typeof translate>[1]);
-      return `- ${account.name} (${kind}, ${account.currency}): ${formatMoney(account.balance, account.currency)} ≈ ${formatMoney(account.balanceMain, state.settings.mainCurrency)} · ${account.entryCount} ${translate(lang, 'nav.entries')}`;
+      return `- ${account.name} (${kind}, ${account.currency}): ${formatMoneyValue(account.balance, account.currency)} ≈ ${formatMoneyValue(account.balanceMain, state.settings.mainCurrency)} · ${account.entryCount} ${translate(lang, 'nav.entries')}`;
     })
     .join('\n');
 }
@@ -356,7 +357,7 @@ export function buildConsistencyMessages(state: AppState, localIssues: Issue[]):
       ? localIssues.map((issue) => `- [${issue.severity}] ${issue.title}: ${issue.detail}`).join('\n')
       : t('issues.noneLocal');
   const monthlyText = metrics.monthly
-    .map((item) => `${item.month}: ${formatMoney(item.income, state.settings.mainCurrency)} / ${formatMoney(item.expense, state.settings.mainCurrency)}`)
+    .map((item) => `${item.month}: ${formatMoneyValue(item.income, state.settings.mainCurrency)} / ${formatMoneyValue(item.expense, state.settings.mainCurrency)}`)
     .join('; ');
   const user = [
     t('ai.consistencyContext', {
@@ -423,16 +424,16 @@ export function parseAiIssues(text: string): { summary: string; issues: Issue[] 
 export function buildAccountReviewMessages(state: AppState, metrics: EvaluationMetrics): AiMessage[] {
   const lang = state.settings.language;
   const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(lang, key, vars);
-  const monthlyText = metrics.monthly.map((item) => `${item.month}: +${formatMoney(item.income, state.settings.mainCurrency)} / -${formatMoney(item.expense, state.settings.mainCurrency)}`).join('\n');
+  const monthlyText = metrics.monthly.map((item) => `${item.month}: +${formatMoneyValue(item.income, state.settings.mainCurrency)} / -${formatMoneyValue(item.expense, state.settings.mainCurrency)}`).join('\n');
   const savingsText = metrics.savingsRate === null ? t('ai.notAvailable') : `${metrics.savingsRate.toFixed(1)}%`;
   const categoriesText =
     metrics.topCategories.length > 0
-      ? metrics.topCategories.map((item) => `${item.name}: ${formatMoney(item.amount, state.settings.mainCurrency)}`).join('; ')
+      ? metrics.topCategories.map((item) => `${item.name}: ${formatMoneyValue(item.amount, state.settings.mainCurrency)}`).join('; ')
       : t('ai.notAvailable');
   const user = [
     t('ai.evaluationContext', { today: todayISO(), currency: state.settings.mainCurrency }),
     '',
-    `${t('more.totalBalance')}: ${formatMoney(metrics.totalBalanceMain, state.settings.mainCurrency)}`,
+    `${t('more.totalBalance')}: ${formatMoneyValue(metrics.totalBalanceMain, state.settings.mainCurrency)}`,
     `${t('ai.monthlyTotals')}:\n${monthlyText}`,
     `${t('ai.savingsRate')}: ${savingsText}`,
     `${t('ai.topCategories')}: ${categoriesText}`,

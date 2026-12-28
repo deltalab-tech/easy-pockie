@@ -3,10 +3,15 @@ import type { Settings } from '../types';
 export const PIN_MIN_LENGTH = 4;
 export const PIN_MAX_LENGTH = 8;
 export const AUTO_LOCK_DELAY_MS = 60_000;
+export const AUTO_LOCK_DELAY_OPTIONS = [60_000, 300_000, 600_000, 0] as const;
+
+export function normalizeAutoLockDelay(value: unknown): number {
+  return typeof value === 'number' && (AUTO_LOCK_DELAY_OPTIONS as readonly number[]).includes(value) ? value : AUTO_LOCK_DELAY_MS;
+}
 
 export type LockSettings = Pick<
   Settings,
-  'appLockEnabled' | 'appLockPinHash' | 'appLockPinSalt' | 'appLockBiometric' | 'appLockCredentialId'
+  'appLockEnabled' | 'appLockPinHash' | 'appLockPinSalt' | 'appLockBiometric' | 'appLockCredentialId' | 'appLockAutoLockMs'
 >;
 
 export const LOCK_SETTINGS_RESET: LockSettings = {
@@ -15,6 +20,7 @@ export const LOCK_SETTINGS_RESET: LockSettings = {
   appLockPinSalt: '',
   appLockBiometric: false,
   appLockCredentialId: '',
+  appLockAutoLockMs: AUTO_LOCK_DELAY_MS,
 };
 
 export function lockSettingsOf(settings: Settings): LockSettings {
@@ -24,6 +30,7 @@ export function lockSettingsOf(settings: Settings): LockSettings {
     appLockPinSalt: settings.appLockPinSalt,
     appLockBiometric: settings.appLockBiometric,
     appLockCredentialId: settings.appLockCredentialId,
+    appLockAutoLockMs: normalizeAutoLockDelay(settings.appLockAutoLockMs),
   };
 }
 

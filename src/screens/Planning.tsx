@@ -11,7 +11,7 @@ import { BudgetSheet } from '../components/BudgetSheet';
 import { RecurringSheet } from '../components/RecurringSheet';
 import { EntrySheet } from '../components/EntrySheet';
 import { Icon } from '../components/Icons';
-import { ConfirmDialog } from '../components/Sheet';
+import { ChoiceDialog } from '../components/Sheet';
 
 export function Planning({
   monthKey,
@@ -22,7 +22,7 @@ export function Planning({
   setMonthKey: (month: string) => void;
   notify: (message: string) => void;
 }) {
-  const { state, deleteRecurring, setRecurringActive, runRecurringNow } = useStore();
+  const { state, deleteRecurringWithScope, setRecurringActive, runRecurringNow } = useStore();
   const t = useT();
   const { budgets, entries, categories, accounts, settings, recurring } = state;
   const [tab, setTab] = useState<'budgets' | 'recurring'>('budgets');
@@ -47,6 +47,12 @@ export function Planning({
 
   const upcoming = useMemo(() => upcomingOccurrences(recurring, todayISO(), 30, 12), [recurring]);
   const activeRecurring = useMemo(() => [...recurring].sort((a, b) => Number(b.active) - Number(a.active) || a.nextDate.localeCompare(b.nextDate)), [recurring]);
+  const deleteFutureEntries = useMemo(() => {
+    if (!deleteTarget) return [];
+    const today = todayISO();
+    return entries.filter((entry) => entry.recurringId === deleteTarget.id && entry.date >= today);
+  }, [deleteTarget, entries]);
+  const deleteFutureFrom = deleteFutureEntries.length > 0 ? deleteFutureEntries.map((entry) => entry.date).sort()[0] : deleteTarget?.nextDate ?? todayISO();
 
   const openNewBudget = () => {
     setEditingBudget(null);
@@ -290,17 +296,28 @@ export function Planning({
 
       <EntrySheet open={newRecurringOpen} onClose={() => setNewRecurringOpen(false)} startRecurring notify={notify} />
 
-      <ConfirmDialog
+      <ChoiceDialog
         open={deleteTarget !== null}
-        title={t('recurring.deleteTitle')}
-        message={t('recurring.deleteMessage')}
-        confirmLabel={t('common.delete')}
-        danger
-        onConfirm={() => {
-          if (deleteTarget) {
-            deleteRecurring(deleteTarget.id);
-            notify(t('planning.deleted'));
-          }
+        title={t('recurring.scopeTitle')}
+        message={t('recurring.scopeMessage')}
+        options={[
+          {
+            value: 'only',
+            label: t('recurring.scopeOnlyRule'),
+            hint: t('recurring.scopeOnlyRuleHint'),
+          },
+          {
+            value: 'withFuture',
+            label: t('recurring.scopeWithFuture'),
+            hint: t('recurring.scopeWithFutureHint', { count: deleteFutureEntries.length, date: formatDateShort(deleteFutureFrom) }),
+            danger: true,
+          },
+        ]}
+        onSelect={(scope) => {
+          if (!deleteTarget) return;
+          const includeFuture = scope === 'withFuture';
+          deleteRecurringWithScope(deleteTarget.id, includeFuture);
+          notify(includeFuture ? t('recurring.deletedWithFuture', { count: deleteFutureEntries.length }) : t('planning.deleted'));
           setDeleteTarget(null);
         }}
         onCancel={() => setDeleteTarget(null)}

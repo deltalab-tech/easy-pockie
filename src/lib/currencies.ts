@@ -187,7 +187,34 @@ export function getBitcoinInSats(): boolean {
   return btcInSats;
 }
 
-export function formatMoney(amount: number, code: string, options: { compact?: boolean } = {}): string {
+let moneyValuesHidden = false;
+export const HIDDEN_MONEY_VALUE = '••••••';
+
+export function setMoneyValuesHidden(hidden: boolean): void {
+  moneyValuesHidden = hidden === true;
+}
+
+export function areMoneyValuesHidden(): boolean {
+  return moneyValuesHidden;
+}
+
+export function numberSeparators(locale: string = getLocale()): { group: string; decimal: string } {
+  try {
+    const parts = new Intl.NumberFormat(locale).formatToParts(12345.6);
+    const group = parts.find((part) => part.type === 'group')?.value ?? ',';
+    const decimal = parts.find((part) => part.type === 'decimal')?.value ?? '.';
+    return { group, decimal };
+  } catch {
+    return { group: ',', decimal: '.' };
+  }
+}
+
+export function formatMoney(amount: number, code: string, options: { compact?: boolean; raw?: boolean } = {}): string {
+  if (moneyValuesHidden && options.raw !== true) return HIDDEN_MONEY_VALUE;
+  return formatMoneyValue(amount, code, options);
+}
+
+export function formatMoneyValue(amount: number, code: string, options: { compact?: boolean } = {}): string {
   const info = currencyInfo(code);
   const locale = getLocale();
   const notation = options.compact ? 'compact' : 'standard';

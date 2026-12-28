@@ -9,6 +9,7 @@ import { useT } from '../lib/i18n';
 import { Icon } from './Icons';
 import { ConfirmDialog, Sheet } from './Sheet';
 import { CurrencyOptions } from './CurrencyOptions';
+import { MoneyInput } from './MoneyInput';
 
 const ACCOUNT_ICONS = ['💵', '🏦', '🐷', '💳', '📈', '📁', '💰', '🪙', '🏠', '🚗', '✈️', '🎁', '📱', '🛒', '☕', '🎓', '🏋️', '🐶'];
 
@@ -66,6 +67,7 @@ export function AccountSheet({
   const [type, setType] = useState<AccountType>('checking');
   const [currency, setCurrency] = useState(state.settings.mainCurrency);
   const [balanceText, setBalanceText] = useState('0');
+  const [creditPositive, setCreditPositive] = useState(false);
   const [icon, setIcon] = useState('🏦');
   const [color, setColor] = useState(COLORS[1]);
   const [closingDayText, setClosingDayText] = useState('');
@@ -82,7 +84,9 @@ export function AccountSheet({
       setName(account.name);
       setType(account.type);
       setCurrency(account.currency);
-      setBalanceText(String(account.initialBalance).replace('.', ','));
+      const isCredit = account.type === 'credit';
+      setCreditPositive(isCredit && account.initialBalance > 0);
+      setBalanceText(String(isCredit ? Math.abs(account.initialBalance) : account.initialBalance));
       setIcon(account.icon);
       setColor(account.color);
       setClosingDayText(account.statementClosingDay ? String(account.statementClosingDay) : '');
@@ -93,6 +97,7 @@ export function AccountSheet({
       setType('checking');
       setCurrency(state.settings.mainCurrency);
       setBalanceText('0');
+      setCreditPositive(false);
       setIcon('🏦');
       setColor(COLORS[Math.floor(Math.random() * COLORS.length)]);
       setClosingDayText('');
@@ -109,6 +114,7 @@ export function AccountSheet({
   const pickType = (next: AccountType) => {
     setType(next);
     setIcon(ACCOUNT_TYPES[next].icon);
+    if (next !== 'credit') setCreditPositive(false);
   };
 
   const handleSave = () => {
@@ -130,12 +136,14 @@ export function AccountSheet({
       if (!Number.isInteger(day) || day < 1 || day > 31) return null;
       return day;
     };
+    const absolute = Math.abs(parsed);
+    const signedBalance = type === 'credit' ? (creditPositive ? absolute : absolute === 0 ? 0 : -absolute) : parsed;
     const payload: Account = {
       id: accountId,
       name: cleanName,
       type,
       currency,
-      initialBalance: roundAmount(parsed, currency),
+      initialBalance: roundAmount(signedBalance, currency),
       color,
       icon,
       archived: account?.archived,
@@ -227,8 +235,29 @@ export function AccountSheet({
 
           <label className="labeled-input">
             <span>{t('account.initialBalance', { currency: currencyInfo(currency).code })}</span>
-            <input className="text-input" inputMode="decimal" value={balanceText} onChange={(event) => setBalanceText(event.target.value)} placeholder={t('common.amountPlaceholder')} />
+            <MoneyInput
+              value={balanceText}
+              onChange={setBalanceText}
+              currency={currency}
+              placeholder={t('common.amountPlaceholder')}
+              prefix={currencyInfo(currency).symbol}
+            />
+            {type === 'credit' && <small className="field-hint">{t('account.creditBalanceHint')}</small>}
           </label>
+
+          {type === 'credit' && (
+            <label className="toggle-row">
+              <span>
+                <strong>{t('account.creditPositive')}</strong>
+                <small>{t('account.creditPositiveHint')}</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={creditPositive}
+                onChange={(event) => setCreditPositive(event.target.checked)}
+              />
+            </label>
+          )}
 
           {type === 'credit' && (
             <div className="credit-card-settings">

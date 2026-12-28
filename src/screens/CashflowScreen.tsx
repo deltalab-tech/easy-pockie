@@ -12,11 +12,35 @@ import { Icon } from '../components/Icons';
 export function CashflowScreen({ onEditEntry, notify }: { onEditEntry: (entry: Entry) => void; notify: (message: string) => void }) {
   const { state } = useStore();
   const t = useT();
-  const { settings } = state;
+  const { settings, accounts, categories, tags } = state;
   const [futureMonths, setFutureMonths] = useState(6);
   const [addOpen, setAddOpen] = useState(false);
+  const [filterAccountId, setFilterAccountId] = useState('');
+  const [filterCategoryId, setFilterCategoryId] = useState('');
+  const [filterTagId, setFilterTagId] = useState('');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
 
-  const result = useMemo(() => buildCashflow(state, { futureMonths }), [state, futureMonths]);
+  const filters = useMemo(
+    () => ({
+      accountId: filterAccountId || undefined,
+      categoryId: filterCategoryId || undefined,
+      tagId: filterTagId || undefined,
+      fromDate: filterFrom || undefined,
+      toDate: filterTo || undefined,
+    }),
+    [filterAccountId, filterCategoryId, filterTagId, filterFrom, filterTo],
+  );
+  const hasFilters = Boolean(filterAccountId || filterCategoryId || filterTagId || filterFrom || filterTo);
+  const clearFilters = () => {
+    setFilterAccountId('');
+    setFilterCategoryId('');
+    setFilterTagId('');
+    setFilterFrom('');
+    setFilterTo('');
+  };
+
+  const result = useMemo(() => buildCashflow(state, { futureMonths, filters }), [state, futureMonths, filters]);
   const { months, summary, upcoming } = result;
   const chartData = useMemo(
     () => months.map((row) => ({ label: monthShortLabel(row.month), value: row.balance })),
@@ -40,6 +64,67 @@ export function CashflowScreen({ onEditEntry, notify }: { onEditEntry: (entry: E
           {t('cashflow.horizon12')}
         </button>
       </div>
+
+      <section className="card cashflow-filters">
+        <div className="card-head">
+          <h2>{t('cashflow.filtersTitle')}</h2>
+          {hasFilters && (
+            <button type="button" className="link-btn" onClick={clearFilters}>
+              {t('cashflow.clearFilters')}
+            </button>
+          )}
+        </div>
+        <div className="form-row">
+          <label className="labeled-input">
+            <span>{t('cashflow.filterAccount')}</span>
+            <select className="text-input" value={filterAccountId} onChange={(event) => setFilterAccountId(event.target.value)}>
+              <option value="">{t('cashflow.filterAll')}</option>
+              {accounts
+                .filter((account) => !account.archived)
+                .map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="labeled-input">
+            <span>{t('cashflow.filterCategory')}</span>
+            <select className="text-input" value={filterCategoryId} onChange={(event) => setFilterCategoryId(event.target.value)}>
+              <option value="">{t('cashflow.filterAll')}</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.icon} {category.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="form-row">
+          <label className="labeled-input">
+            <span>{t('cashflow.filterTag')}</span>
+            <select className="text-input" value={filterTagId} onChange={(event) => setFilterTagId(event.target.value)}>
+              <option value="">{t('cashflow.filterAll')}</option>
+              {tags.map((tag) => (
+                <option key={tag.id} value={tag.id}>
+                  {tag.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span />
+        </div>
+        <div className="form-row">
+          <label className="labeled-input">
+            <span>{t('cashflow.filterFrom')}</span>
+            <input type="date" className="text-input" value={filterFrom} onChange={(event) => setFilterFrom(event.target.value)} />
+          </label>
+          <label className="labeled-input">
+            <span>{t('cashflow.filterTo')}</span>
+            <input type="date" className="text-input" value={filterTo} onChange={(event) => setFilterTo(event.target.value)} />
+          </label>
+        </div>
+      </section>
 
       <section className="card cashflow-hero">
         <small className="eyebrow">{t('cashflow.projected30')}</small>

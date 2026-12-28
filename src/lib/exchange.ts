@@ -67,3 +67,9 @@ export function hasOperationFields(record: Pick<Recurring, 'opCurrency' | 'opAmo
     positiveRate(record.opAmount) !== null
   );
 }
+
+export function netOperationAmount(type: 'expense' | 'income', opAmount: number, fee: number, feeMode: FeeMode): number {
+  const safeFee = Math.max(0, positiveRate(fee) ?? 0);
+  if (type === 'expense') return feeMode === 'deduct' ? opAmount : opAmount + safeFee;
+  return feeMode === 'deduct' ? Math.max(0, opAmount - safeFee) : opAmount;
+}

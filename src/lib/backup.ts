@@ -5,14 +5,28 @@ export function backupIncludesAiKeys(settings: Settings): boolean {
   return settings.backupIncludeAiKeys === true;
 }
 
+export function normalizeCardAccountsForBackup(state: AppState): AppState {
+  let changed = false;
+  const accounts = state.accounts.map((account) => {
+    if (account.type !== 'credit' || account.initialBalance <= 0) return account;
+    changed = true;
+    return { ...account, initialBalance: -account.initialBalance };
+  });
+  return changed ? { ...state, accounts } : state;
+}
+
 export function buildBackupSnapshot(state: AppState, syncedAt?: number): AppState {
   const keepKeys = backupIncludesAiKeys(state.settings);
-  const settings: Settings = { ...state.settings, ...LOCK_SETTINGS_RESET };
+  const settings: Settings = {
+    ...state.settings,
+    ...LOCK_SETTINGS_RESET,
+    driveReconnectNoticeDismissed: false,
+  };
   if (syncedAt !== undefined) settings.driveLastSyncedAt = syncedAt;
   if (!keepKeys) {
     settings.aiOwnApiKey = '';
   }
-  return { ...state, settings };
+  return normalizeCardAccountsForBackup({ ...state, settings });
 }
 
 export function restoreBackupSecrets(incoming: AppState, current: AppState | null): AppState {
@@ -22,6 +36,7 @@ export function restoreBackupSecrets(incoming: AppState, current: AppState | nul
     settings: {
       ...incoming.settings,
       aiOwnApiKey: incoming.settings.aiOwnApiKey || current.settings.aiOwnApiKey,
+      driveReconnectNoticeDismissed: current.settings.driveReconnectNoticeDismissed,
       ...lockSettingsOf(current.settings),
     },
   };

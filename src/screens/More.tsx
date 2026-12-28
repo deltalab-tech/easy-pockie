@@ -281,39 +281,65 @@ export function More({ notify }: { notify: (message: string) => void }) {
           </div>
 
           <div className="account-list">
-            {accounts.map((account) => {
+            {accounts.map((account, index) => {
               const balance = balances[account.id] ?? 0;
               const converted = account.currency !== settings.mainCurrency ? balance * (settings.rates[account.currency] ?? 1) : null;
               return (
-                <button
-                  key={account.id}
-                  type="button"
-                  className={`card account-card ${account.archived ? 'archived' : ''}`}
-                  onClick={() => {
-                    setEditingAccount(account);
-                    setAccountSheetOpen(true);
-                  }}
-                >
-                  <span className="avatar" style={{ background: `${account.color}22` }}>
-                    {account.icon}
+                <div key={account.id} className={`card account-card ${account.archived ? 'archived' : ''}`}>
+                  <button
+                    type="button"
+                    className="account-card-open"
+                    onClick={() => {
+                      setEditingAccount(account);
+                      setAccountSheetOpen(true);
+                    }}
+                  >
+                    <span className="avatar" style={{ background: `${account.color}22` }}>
+                      {account.icon}
+                    </span>
+                    <span className="account-card-main">
+                      <strong>{account.name}</strong>
+                      <small>
+                        {t(ACCOUNT_TYPE_KEYS[account.type])} · {currencyInfo(account.currency).code}
+                        {account.archived ? ` · ${t('more.archived')}` : ''}
+                      </small>
+                    </span>
+                    <span className="account-card-balance">
+                      <strong className={balance < 0 ? 'negative' : ''}>{formatMoney(balance, account.currency)}</strong>
+                      {converted !== null && <small>≈ {formatMoney(converted, settings.mainCurrency)}</small>}
+                    </span>
+                  </button>
+                  <span className="account-order-actions">
+                    <button
+                      type="button"
+                      className="icon-btn small"
+                      disabled={index === 0}
+                      onClick={() => store.moveAccount(account.id, -1)}
+                      aria-label={t('more.moveAccountUp')}
+                      title={t('more.moveAccountUp')}
+                    >
+                      <Icon name="arrowUp" size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn small"
+                      disabled={index === accounts.length - 1}
+                      onClick={() => store.moveAccount(account.id, 1)}
+                      aria-label={t('more.moveAccountDown')}
+                      title={t('more.moveAccountDown')}
+                    >
+                      <Icon name="arrowDown" size={14} />
+                    </button>
                   </span>
-                  <span className="account-card-main">
-                    <strong>{account.name}</strong>
-                    <small>
-                      {t(ACCOUNT_TYPE_KEYS[account.type])} · {currencyInfo(account.currency).code}
-                      {account.archived ? ` · ${t('more.archived')}` : ''}
-                    </small>
-                  </span>
-                  <span className="account-card-balance">
-                    <strong className={balance < 0 ? 'negative' : ''}>{formatMoney(balance, account.currency)}</strong>
-                    {converted !== null && <small>≈ {formatMoney(converted, settings.mainCurrency)}</small>}
-                  </span>
-                </button>
+                </div>
               );
             })}
           </div>
           <p className="hint-line">
             <Icon name="info" size={14} /> {t('more.accountHint')}
+          </p>
+          <p className="hint-line">
+            <Icon name="info" size={14} /> {t('more.reorderHint')}
           </p>
         </>
       )}
@@ -535,6 +561,17 @@ export function More({ notify }: { notify: (message: string) => void }) {
                 type="checkbox"
                 checked={settings.virtualKeypad}
                 onChange={(event) => store.updateSettings({ virtualKeypad: event.target.checked })}
+              />
+            </label>
+            <label className="toggle-row">
+              <span>
+                <strong>{t('more.hideValuesByDefault')}</strong>
+                <small>{t('more.hideValuesByDefaultHint')}</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.hideValuesByDefault}
+                onChange={(event) => store.updateSettings({ hideValuesByDefault: event.target.checked })}
               />
             </label>
           </section>

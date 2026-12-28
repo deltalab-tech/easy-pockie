@@ -42,6 +42,10 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     appLockPinSalt: '',
     appLockBiometric: false,
     appLockCredentialId: '',
+    appLockAutoLockMs: 60000,
+    hideValuesByDefault: true,
+    driveReconnectNoticeDismissed: false,
+    dataUpdatedAt: null,
     ...overrides,
   };
 }

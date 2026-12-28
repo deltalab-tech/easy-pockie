@@ -242,7 +242,12 @@ async function driveFetch(url: string, init: RequestInit, token: string): Promis
   return response;
 }
 
-async function findDriveBackupId(token: string): Promise<string | null> {
+export interface DriveBackupMeta {
+  id: string;
+  modifiedTime: number | null;
+}
+
+export async function getDriveBackupMeta(token: string): Promise<DriveBackupMeta | null> {
   const params = new URLSearchParams({
     spaces: 'appDataFolder',
     q: `name = '${DRIVE_BACKUP_NAME}' and trashed = false`,
@@ -251,8 +256,16 @@ async function findDriveBackupId(token: string): Promise<string | null> {
     orderBy: 'modifiedTime desc',
   });
   const response = await driveFetch(`${DRIVE_API}/files?${params.toString()}`, { method: 'GET' }, token);
-  const data = (await response.json()) as { files?: Array<{ id?: string }> };
-  return data.files?.[0]?.id ?? null;
+  const data = (await response.json()) as { files?: Array<{ id?: string; modifiedTime?: string }> };
+  const file = data.files?.[0];
+  if (!file?.id) return null;
+  const parsedTime = typeof file.modifiedTime === 'string' ? Date.parse(file.modifiedTime) : Number.NaN;
+  return { id: file.id, modifiedTime: Number.isFinite(parsedTime) && parsedTime > 0 ? parsedTime : null };
+}
+
+async function findDriveBackupId(token: string): Promise<string | null> {
+  const meta = await getDriveBackupMeta(token);
+  return meta?.id ?? null;
 }
 
 export async function uploadBackupToDrive(token: string, payload: string): Promise<string> {

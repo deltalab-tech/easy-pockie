@@ -56,20 +56,35 @@ export function getLocale(): string {
   return LOCALES[currentLanguage];
 }
 
-export function detectBrowserLanguage(): Language {
+function languageFromTag(tag: string): Language | null {
+  const lower = tag.toLowerCase();
+  if (lower.startsWith('de')) return 'de';
+  if (lower.startsWith('en')) return 'en';
+  if (lower.startsWith('es')) return 'es';
+  if (lower.startsWith('fr')) return 'fr';
+  if (lower.startsWith('it')) return 'it';
+  if (lower.startsWith('pt')) return 'pt';
+  return null;
+}
+
+export function detectSupportedBrowserLanguage(): Language | null {
   try {
-    const nav = typeof navigator !== 'undefined' ? navigator.language || '' : '';
-    const lower = nav.toLowerCase();
-    if (lower.startsWith('de')) return 'de';
-    if (lower.startsWith('en')) return 'en';
-    if (lower.startsWith('es')) return 'es';
-    if (lower.startsWith('fr')) return 'fr';
-    if (lower.startsWith('it')) return 'it';
-    if (lower.startsWith('pt')) return 'pt';
-    return 'en';
+    const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+    const candidates: string[] = [];
+    if (nav && Array.isArray(nav.languages)) candidates.push(...nav.languages.filter((item): item is string => typeof item === 'string'));
+    if (nav && typeof nav.language === 'string' && nav.language) candidates.push(nav.language);
+    for (const tag of candidates) {
+      const matched = languageFromTag(tag);
+      if (matched) return matched;
+    }
+    return null;
   } catch {
-    return 'en';
+    return null;
   }
+}
+
+export function detectBrowserLanguage(): Language {
+  return detectSupportedBrowserLanguage() ?? 'en';
 }
 
 export function translate(lang: Language, key: MessageKey, vars?: Record<string, string | number>): string {

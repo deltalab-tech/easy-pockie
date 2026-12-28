@@ -11,6 +11,8 @@ export interface ReceiptDraft {
   currency: string;
   items: ReceiptItem[];
   notes?: string;
+  location?: string;
+  installments?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -58,9 +60,18 @@ function normalizeItems(raw: unknown): ReceiptItem[] {
   return items.slice(0, 60);
 }
 
+const LANGUAGE_NAMES: Record<string, string> = {
+  de: 'German',
+  en: 'English',
+  es: 'Spanish',
+  fr: 'French',
+  it: 'Italian',
+  pt: 'Portuguese',
+};
+
 export function buildReceiptMessages(imageDataUrl: string, defaultCurrency: string): AiMessage[] {
   const lang = getLanguage();
-  const languageName = lang === 'en' ? 'English' : lang === 'es' ? 'Spanish' : 'Portuguese';
+  const languageName = LANGUAGE_NAMES[lang] ?? 'English';
   const system = translate(
     lang,
     'ai.receiptSystem',
@@ -88,7 +99,12 @@ export function parseReceiptDraft(text: string, defaultCurrency: string): Receip
   const currency = /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : defaultCurrency;
   const items = normalizeItems(parsed.items ?? parsed.itens ?? parsed.items_list ?? parsed.products ?? parsed.produtos);
   const notes = firstString(parsed, ['notes', 'observacoes', 'observações', 'observaciones', 'note']).slice(0, 400);
+  const location = firstString(parsed, ['location', 'local', 'localidade', 'lugar', 'endereco', 'endereço', 'address', 'place']).slice(0, 120);
+  const rawInstallments = firstNumber(parsed, ['installments', 'installmentCount', 'installment_count', 'parcelas', 'cuotas', 'numberOfInstallments']);
+  const installments = rawInstallments !== null && rawInstallments > 1 ? Math.min(60, Math.floor(rawInstallments)) : undefined;
   const draft: ReceiptDraft = { merchant, date, total, currency, items };
   if (notes) draft.notes = notes;
+  if (location) draft.location = location;
+  if (installments) draft.installments = installments;
   return draft;
 }

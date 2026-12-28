@@ -1,0 +1,274 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Account, AppState, Entry, Recurring } from '../types';
+import { createInitialState } from '../data/defaults';
+import {
+  displayCaretForRaw,
+  formatAmountExpression,
+  normalizeAmountExpression,
+  normalizeAmountNumberInput,
+  pressKeyAt,
+  rawCaretForDisplayCaret,
+} from './math';
+import { areMoneyValuesHidden, formatMoney, formatMoneyValue, setMoneyValuesHidden } from './currencies';
+import { normalizeCardAccountsForBackup, buildBackupSnapshot, restoreBackupSecrets } from './backup';
+import { normalizeAutoLockDelay, lockSettingsOf, LOCK_SETTINGS_RESET } from './appLock';
+import { netOperationAmount } from './exchange';
+import { createEntryFromRecurring } from './recurring';
+import { buildReceiptMessages, parseReceiptDraft } from './receipt';
+import { buildCashflow } from './cashflow';
+import { detectSupportedBrowserLanguage, setLanguage } from './i18n';
+import { sanitizeState, stateLastModifiedAt } from './state';
+
+function makeState(overrides: Partial<AppState> = {}): AppState {
+  const base = createInitialState('BRL', 'en');
+  return {
+    ...base,
+    accounts: [
+      { id: 'bank', name: 'Bank', type: 'checking', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '🏦' },
+      { id: 'card', name: 'Card', type: 'credit', currency: 'BRL', initialBalance: 0, color: '#000', icon: '💳' },
+    ],
+    entries: [],
+    budgets: [],
+    recurring: [],
+    receipts: [],
+    imports: [],
+    ...overrides,
+  };
+}
+
+const makeEntry = (overrides: Partial<Entry> = {}): Entry => ({
+  id: 'e1',
+  type: 'expense',
+  amount: 100,
+  currency: 'BRL',
+  accountId: 'bank',
+  date: '2026-03-10',
+  description: 'Test',
+  tags: [],
+  rate: 1,
+  createdAt: 1,
+  updatedAt: 1,
+  ...overrides,
+});
+
+describe('localized amount typing', () => {
+  it('normalizes grouped input using locale separators and caps decimal places', () => {
+    expect(normalizeAmountExpression('1.234,56', { maxDecimals: 2, group: '.', decimal: ',' })).toBe('1234.56');
+    expect(normalizeAmountExpression('12,345.6', { maxDecimals: 2, group: ',', decimal: '.' })).toBe('12345.6');
+    expect(normalizeAmountExpression('12.345', { maxDecimals: 2, group: ',', decimal: '.' })).toBe('12.34');
+    expect(normalizeAmountExpression('12.34', { maxDecimals: 0, group: ',', decimal: '.' })).toBe('12');
+    expect(normalizeAmountNumberInput('1.234,5', { maxDecimals: 2, group: '.', decimal: ',' })).toBe('1234.5');
+    const en = { maxDecimals: 2, group: ',', decimal: '.' };
+    expect(normalizeAmountNumberInput('1,2345', en, '1,234')).toBe('12345');
+    expect(normalizeAmountNumberInput('1,23', en, '1,234')).toBe('123');
+    expect(normalizeAmountNumberInput('15,234', en, '1,234')).toBe('15234');
+    expect(normalizeAmountNumberInput('1,5', en, '1')).toBe('1.5');
+    expect(rawCaretForDisplayCaret('1,2345', 6, en, '1,234')).toBe(5);
+  });
+
+  it('formats thousands inside the input and keeps the decimal position', () => {
+    expect(formatAmountExpression('1234.5', { group: ',', decimal: '.' })).toBe('1,234.5');
+    expect(formatAmountExpression('1234.5', { group: '.', decimal: ',' })).toBe('1.234,5');
+    expect(formatAmountExpression('1234+5000', { group: ',', decimal: '.' })).toBe('1,234+5,000');
+    expect(formatAmountExpression('12.', { group: ',', decimal: '.' })).toBe('12.');
+  });
+
+  it('maps carets between raw and formatted values', () => {
+    expect(displayCaretForRaw('1234', 4, { group: ',', decimal: '.' })).toBe(5);
+    expect(displayCaretForRaw('1234', 1, { group: ',', decimal: '.' })).toBe(1);
+    expect(rawCaretForDisplayCaret('1,234', 5, { group: ',', decimal: '.' })).toBe(4);
+    expect(rawCaretForDisplayCaret('1,234', 1, { group: ',', decimal: '.' })).toBe(1);
+  });
+
+  it('blocks extra decimal digits and decimals for zero-decimal currencies', () => {
+    expect(pressKeyAt('12.34', '5', null, 2).value).toBe('12.34');
+    expect(pressKeyAt('12', '.', null, 0).value).toBe('12');
+    expect(pressKeyAt('1.2', '3', { start: 3, end: 3 }, 2).value).toBe('1.23');
+    expect(pressKeyAt('1.23', '4', { start: 4, end: 4 }, 2).value).toBe('1.23');
+  });
+});
+
+describe('hidden values', () => {
+  it('masks displayed money while keeping raw formatting available', () => {
+    try {
+      setLanguage('en');
+      setMoneyValuesHidden(true);
+      expect(areMoneyValuesHidden()).toBe(true);
+      expect(formatMoney(12.5, 'USD')).toBe('••••••');
+      expect(formatMoneyValue(12.5, 'USD')).toBe('$12.50');
+      expect(formatMoney(12.5, 'USD', { raw: true })).toBe('$12.50');
+    } finally {
+      setMoneyValuesHidden(false);
+    }
+    expect(formatMoney(12.5, 'USD')).toBe('$12.50');
+  });
+});
+
+describe('app lock inactivity delay', () => {
+  it('accepts only the offered delays and keeps it local', () => {
+    expect(normalizeAutoLockDelay(0)).toBe(0);
+    expect(normalizeAutoLockDelay(60_000)).toBe(60_000);
+    expect(normalizeAutoLockDelay(300_000)).toBe(300_000);
+    expect(normalizeAutoLockDelay(600_000)).toBe(600_000);
+    expect(normalizeAutoLockDelay(12345)).toBe(60_000);
+    const state = makeState({
+      settings: { ...makeState().settings, appLockAutoLockMs: 0, driveReconnectNoticeDismissed: true },
+    });
+    const snapshot = buildBackupSnapshot(state);
+    expect(snapshot.settings.appLockAutoLockMs).toBe(60_000);
+    expect(snapshot.settings.driveReconnectNoticeDismissed).toBe(false);
+    expect(LOCK_SETTINGS_RESET.appLockAutoLockMs).toBe(60_000);
+    const restored = restoreBackupSecrets(snapshot, state);
+    expect(restored.settings.appLockAutoLockMs).toBe(0);
+    expect(restored.settings.driveReconnectNoticeDismissed).toBe(true);
+    expect(lockSettingsOf(state.settings).appLockAutoLockMs).toBe(0);
+  });
+});
+
+describe('credit card balances in backups', () => {
+  it('keeps positive card balances locally but not in backups', () => {
+    const accounts: Account[] = [
+      { id: 'card', name: 'Card', type: 'credit', currency: 'BRL', initialBalance: 150, color: '#000', icon: '💳' },
+    ];
+    const state = makeState({ accounts });
+    const clean = sanitizeState(JSON.parse(JSON.stringify(state)));
+    expect(clean?.accounts[0].initialBalance).toBe(150);
+    expect(normalizeCardAccountsForBackup(state).accounts[0].initialBalance).toBe(-150);
+    const snapshot = buildBackupSnapshot(state);
+    expect(snapshot.accounts[0].initialBalance).toBe(-150);
+    expect(state.accounts[0].initialBalance).toBe(150);
+  });
+});
+
+describe('fees on expenses and incomes', () => {
+  it('applies fee mode to expense and income amounts', () => {
+    expect(netOperationAmount('expense', 100, 5, 'add')).toBe(105);
+    expect(netOperationAmount('expense', 100, 5, 'deduct')).toBe(100);
+    expect(netOperationAmount('income', 100, 5, 'add')).toBe(100);
+    expect(netOperationAmount('income', 100, 5, 'deduct')).toBe(95);
+  });
+
+  it('creates recurring expense and income entries with fees', () => {
+    const state = makeState({
+      settings: { ...makeState().settings, mainCurrency: 'BRL', rates: { BRL: 1, USD: 5 } },
+      accounts: [
+        { id: 'bank', name: 'Bank', type: 'checking', currency: 'BRL', initialBalance: 0, color: '#000', icon: 'x' },
+        { id: 'usd', name: 'USD', type: 'checking', currency: 'USD', initialBalance: 0, color: '#000', icon: 'x' },
+      ],
+    });
+    const base: Recurring = {
+      id: 'r1',
+      type: 'expense',
+      amount: 50,
+      currency: 'BRL',
+      opCurrency: 'USD',
+      opAmount: 10,
+      accountId: 'bank',
+      description: 'Expense',
+      tags: [],
+      frequency: 'monthly',
+      interval: 1,
+      startDate: '2026-03-01',
+      endDate: null,
+      nextDate: '2026-04-01',
+      active: true,
+      createdAt: 1,
+    };
+    const expense = createEntryFromRecurring({ ...base, fee: 2, feeMode: 'add' }, '2026-03-10', state, 1000);
+    expect(expense).toMatchObject({ amount: 60, fee: 2, feeMode: 'add', opAmount: 10, opCurrency: 'USD' });
+    const income = createEntryFromRecurring({ ...base, id: 'r2', type: 'income', fee: 2, feeMode: 'deduct' }, '2026-03-10', state, 1000);
+    expect(income).toMatchObject({ amount: 40, fee: 2, feeMode: 'deduct', opAmount: 10, opCurrency: 'USD' });
+  });
+});
+
+describe('receipt AI draft fields', () => {
+  it('parses location and installments without account or category', () => {
+    const draft = parseReceiptDraft(
+      JSON.stringify({
+        merchant: 'Loja',
+        total: 90,
+        location: 'Rua Central, 10',
+        installments: '3',
+        items: [{ description: 'Item', total: 30 }],
+      }),
+      'BRL',
+    );
+    expect(draft).toMatchObject({ merchant: 'Loja', total: 90, location: 'Rua Central, 10', installments: 3 });
+    expect(draft && 'account' in draft).toBe(false);
+    expect(draft && 'category' in draft).toBe(false);
+    setLanguage('en');
+    const messages = buildReceiptMessages('data:image/png;base64,AAAA', 'BRL');
+    expect(messages[0].text).toContain('"location"');
+    expect(messages[0].text).toContain('"installments"');
+    expect(messages[0].text).toContain('Do not include account or category');
+  });
+});
+
+describe('cash flow filters', () => {
+  const today = '2026-03-15';
+  const state = makeState({
+    accounts: [
+      { id: 'bank', name: 'Bank', type: 'checking', currency: 'BRL', initialBalance: 1000, color: '#000', icon: 'x' },
+      { id: 'cash', name: 'Cash', type: 'cash', currency: 'BRL', initialBalance: 200, color: '#000', icon: 'x' },
+    ],
+    tags: [
+      { id: 't1', name: 'Trip', color: '#000' },
+      { id: 't2', name: 'Work', color: '#000' },
+    ],
+    settings: { ...makeState().settings, mainCurrency: 'BRL', rates: { BRL: 1 } },
+    categories: [
+      { id: 'c-food', name: 'Food', type: 'expense', icon: 'x', color: '#000' },
+      { id: 'c-other', name: 'Other', type: 'expense', icon: 'x', color: '#000' },
+    ],
+    entries: [
+      makeEntry({ id: 'e1', amount: 100, accountId: 'bank', categoryId: 'c-food', tags: ['t1'], date: '2026-03-05' }),
+      makeEntry({ id: 'e2', amount: 50, accountId: 'bank', categoryId: 'c-other', tags: ['t2'], date: '2026-03-06' }),
+      makeEntry({ id: 'e3', amount: 30, accountId: 'cash', categoryId: 'c-food', tags: ['t1'], date: '2026-03-07' }),
+      makeEntry({ id: 'e4', amount: 40, accountId: 'bank', categoryId: 'c-food', tags: ['t1'], date: '2026-04-05' }),
+    ],
+  });
+
+  it('filters by account, category, tag and period', () => {
+    const byAccount = buildCashflow(state, { today, pastMonths: 1, futureMonths: 1, filters: { accountId: 'bank' } });
+    expect(byAccount.months.find((row) => row.month === '2026-03')?.expense).toBe(150);
+    expect(byAccount.summary.balanceToday).toBe(850);
+    const byCategory = buildCashflow(state, { today, pastMonths: 1, futureMonths: 1, filters: { categoryId: 'c-food' } });
+    expect(byCategory.months.find((row) => row.month === '2026-03')?.expense).toBe(130);
+    const byTag = buildCashflow(state, { today, pastMonths: 1, futureMonths: 1, filters: { tagId: 't1' } });
+    expect(byTag.months.find((row) => row.month === '2026-03')?.expense).toBe(130);
+    const byPeriod = buildCashflow(state, {
+      today,
+      filters: { fromDate: '2026-03-06', toDate: '2026-04-30' },
+    });
+    expect(byPeriod.months.map((row) => row.month)).toEqual(['2026-03', '2026-04']);
+    expect(byPeriod.months.find((row) => row.month === '2026-03')?.expense).toBe(80);
+    expect(byPeriod.months.find((row) => row.month === '2026-04')?.expense).toBe(40);
+  });
+});
+
+describe('browser language detection', () => {
+  it('uses the browser language when it is supported', () => {
+    try {
+      vi.stubGlobal('navigator', { language: 'pt-BR', languages: ['pt-BR', 'en-US'] });
+      expect(detectSupportedBrowserLanguage()).toBe('pt');
+      vi.stubGlobal('navigator', { language: 'ja-JP', languages: ['ja-JP'] });
+      expect(detectSupportedBrowserLanguage()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('last modified timestamp', () => {
+  it('uses the stored timestamp or falls back to record timestamps', () => {
+    const base = makeState();
+    expect(stateLastModifiedAt(base)).toBe(0);
+    const withEntry = makeState({ entries: [makeEntry({ createdAt: 100, updatedAt: 500 })] });
+    expect(stateLastModifiedAt(withEntry)).toBe(500);
+    const withStamp = makeState({
+      settings: { ...base.settings, dataUpdatedAt: 2000 },
+      entries: [makeEntry({ updatedAt: 500 })],
+    });
+    expect(stateLastModifiedAt(withStamp)).toBe(2000);
+  });
+});

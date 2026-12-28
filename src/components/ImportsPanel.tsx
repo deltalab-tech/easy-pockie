@@ -15,6 +15,7 @@ import {
 } from '../lib/importers';
 import { Icon } from './Icons';
 import { CurrencyOptions } from './CurrencyOptions';
+import { Sheet } from './Sheet';
 
 interface PreviewRow {
   id: string;
@@ -54,10 +55,38 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
   const [preview, setPreview] = useState<PreviewState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [deletingImport, setDeletingImport] = useState<ImportRecord | null>(null);
+  const [deleteEntryIds, setDeleteEntryIds] = useState<string[]>([]);
 
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
   const existingRefs = useMemo(() => new Set(entries.map((entry) => entry.importRef).filter((ref): ref is string => Boolean(ref))), [entries]);
   const account = preview ? activeAccounts.find((item) => item.id === preview.accountId) : undefined;
+  const deletingEntries = useMemo(
+    () => (deletingImport ? entries.filter((entry) => entry.importId === deletingImport.id) : []),
+    [deletingImport, entries],
+  );
+
+  const openDeleteImport = (record: ImportRecord) => {
+    setDeletingImport(record);
+    setDeleteEntryIds(entries.filter((entry) => entry.importId === record.id).map((entry) => entry.id));
+  };
+
+  const closeDeleteImport = () => {
+    setDeletingImport(null);
+    setDeleteEntryIds([]);
+  };
+
+  const toggleDeleteEntry = (id: string, checked: boolean) => {
+    setDeleteEntryIds((prev) => (checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((item) => item !== id)));
+  };
+
+  const confirmDeleteImport = () => {
+    if (!deletingImport) return;
+    const ids = deleteEntryIds.filter((id) => deletingEntries.some((entry) => entry.id === id));
+    store.deleteImportRecord(deletingImport.id, ids);
+    notify(ids.length > 0 ? t('import.deleted', { count: ids.length }) : t('import.deletedOnly'));
+    closeDeleteImport();
+  };
 
   const selectedRows = preview ? preview.rows.filter((row) => row.selected && !row.duplicate) : [];
   const duplicateCount = preview ? preview.rows.filter((row) => row.duplicate).length : 0;
@@ -415,12 +444,83 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
                         {record.format.toUpperCase()} · {t('import.entryCount', { count: record.count })} · {formatDateShort(new Date(record.importedAt).toISOString().slice(0, 10))}
                       </small>
                     </span>
+                    <button
+                      type="button"
+                      className="icon-btn small"
+                      onClick={() => openDeleteImport(record)}
+                      aria-label={t('import.deleteAria', { name: record.fileName })}
+                      title={t('import.deleteAria', { name: record.fileName })}
+                    >
+                      <Icon name="trash" size={16} />
+                    </button>
                   </div>
                 );
               })}
           </div>
         </section>
       )}
+
+      <Sheet
+        open={deletingImport !== null}
+        onClose={closeDeleteImport}
+        title={t('import.deleteTitle', { name: deletingImport?.fileName ?? '' })}
+      >
+        <div className="form-stack">
+          <p className="hint-line">{t('import.deleteMessage')}</p>
+          {deletingEntries.length === 0 ? (
+            <p className="muted">{t('import.deleteNoEntries')}</p>
+          ) : (
+            <>
+              <div className="import-toolbar">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setDeleteEntryIds(deletingEntries.map((entry) => entry.id))}
+                >
+                  {t('import.selectAll')}
+                </button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleteEntryIds([])}>
+                  {t('import.selectNone')}
+                </button>
+              </div>
+              <div className="import-rows">
+                {deletingEntries.map((entry) => (
+                  <label key={entry.id} className={`import-row ${deleteEntryIds.includes(entry.id) ? 'selected' : ''}`}>
+                    <span className="import-check">
+                      <input
+                        type="checkbox"
+                        checked={deleteEntryIds.includes(entry.id)}
+                        onChange={(event) => toggleDeleteEntry(entry.id, event.target.checked)}
+                        aria-label={t('import.deleteEntryAria', { description: entry.description || entry.date })}
+                      />
+                    </span>
+                    <span className="import-row-main">
+                      <span className="import-row-top">
+                        <span className="import-date">{formatDateShort(entry.date)}</span>
+                        <strong className={entry.type === 'expense' ? 'negative' : 'positive'}>
+                          {formatMoney(entry.amount, entry.currency)}
+                        </strong>
+                      </span>
+                      <strong className="import-delete-description">{entry.description || entry.date}</strong>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="form-actions">
+            <button type="button" className="btn btn-danger" onClick={confirmDeleteImport}>
+              <Icon name="trash" size={18} />{' '}
+              {deleteEntryIds.length > 0
+                ? t('import.deleteConfirm', { count: deleteEntryIds.length })
+                : t('import.deleteConfirmOnly')}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={closeDeleteImport}>
+              {t('common.cancel')}
+            </button>
+          </div>
+        </div>
+      </Sheet>
     </>
   );
 }

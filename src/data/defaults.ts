@@ -2,6 +2,7 @@ import type { Account, AccountType, AppState, Budget, Category, Entry, Recurring
 import { defaultRatesFor } from '../lib/currencies';
 import { addDays, addMonthsToKey, currentMonthKey, daysInMonth, todayISO } from '../lib/date';
 import { getLanguage, LANGUAGES, translate, type Language, type MessageKey } from '../lib/i18n';
+import { AUTO_LOCK_DELAY_MS } from '../lib/appLock';
 
 export const ACCOUNT_TYPES: Record<AccountType, { icon: string }> = {
   cash: { icon: '💵' },
@@ -188,6 +189,10 @@ export function DEFAULT_SETTINGS(mainCurrency = 'USD', lang: Language = getLangu
     appLockPinSalt: '',
     appLockBiometric: false,
     appLockCredentialId: '',
+    appLockAutoLockMs: AUTO_LOCK_DELAY_MS,
+    hideValuesByDefault: true,
+    driveReconnectNoticeDismissed: false,
+    dataUpdatedAt: null,
   };
 }
 

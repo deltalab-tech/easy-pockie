@@ -2,12 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useStore } from '../store';
 import { useT } from '../lib/i18n';
 import {
+  AUTO_LOCK_DELAY_OPTIONS,
   PIN_MAX_LENGTH,
   PIN_MIN_LENGTH,
   biometricPlatformAvailable,
   generateLockSalt,
   hashPin,
   isValidPin,
+  normalizeAutoLockDelay,
   normalizePin,
   registerBiometricCredential,
   verifyPin,
@@ -255,6 +257,27 @@ export function AppLockCard({ notify }: { notify: (message: string) => void }) {
                 <Icon name="close" size={18} /> {t('lock.disable')}
               </button>
             </div>
+            <label className="labeled-input">
+              <span>{t('lock.autoLockLabel')}</span>
+              <select
+                className="text-input"
+                value={normalizeAutoLockDelay(settings.appLockAutoLockMs)}
+                onChange={(event) => store.updateSettings({ appLockAutoLockMs: normalizeAutoLockDelay(Number(event.target.value)) })}
+              >
+                {AUTO_LOCK_DELAY_OPTIONS.map((value) => (
+                  <option key={value} value={value}>
+                    {value === 60_000
+                      ? t('lock.autoLock1')
+                      : value === 300_000
+                        ? t('lock.autoLock5')
+                        : value === 600_000
+                          ? t('lock.autoLock10')
+                          : t('lock.autoLockNever')}
+                  </option>
+                ))}
+              </select>
+              <small className="field-hint">{t('lock.autoLockHint')}</small>
+            </label>
             {biometricAvailable === true && (
               <label className="toggle-row">
                 <span>

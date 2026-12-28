@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { AiProvider } from '../types';
 import { useStore } from '../store';
 import { useT } from '../lib/i18n';
-import { formatMoney } from '../lib/currencies';
+import { areMoneyValuesHidden, formatMoney } from '../lib/currencies';
 import { aiConfigProblem, aiErrorText, callAi, testAiConnection } from '../lib/ai';
 import {
   accountMetrics,
@@ -70,7 +70,8 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
   const [consentTarget, setConsentTarget] = useState<'consistency' | 'evaluation' | null>(null);
 
   const configProblem = aiConfigProblem(settings);
-  const localIssues = useMemo(() => detectLocalIssues(state), [state]);
+  const valuesHidden = areMoneyValuesHidden();
+  const localIssues = useMemo(() => detectLocalIssues(state), [state, valuesHidden]);
   const metrics = useMemo(() => accountMetrics(state), [state]);
 
   const handleTest = async () => {
@@ -90,7 +91,7 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
   const handleConsistency = async () => {
     setConsistency({ loading: true, error: '', summary: '', issues: [] });
     try {
-      const response = await callAi(settings, buildConsistencyMessages(state, localIssues));
+      const response = await callAi(settings, buildConsistencyMessages(state, detectLocalIssues(state, { raw: true })));
       const parsed = parseAiIssues(response);
       if (!parsed) {
         setConsistency({ loading: false, error: t('ai.parseError'), summary: '', issues: [] });

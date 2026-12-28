@@ -70,6 +70,7 @@ export interface Entry {
   recurringId?: string;
   receiptId?: string;
   importRef?: string;
+  importId?: string;
   installmentGroupId?: string;
   installmentNumber?: number;
   installmentCount?: number;
@@ -172,6 +173,10 @@ export interface Settings {
   appLockPinSalt: string;
   appLockBiometric: boolean;
   appLockCredentialId: string;
+  appLockAutoLockMs: number;
+  hideValuesByDefault: boolean;
+  driveReconnectNoticeDismissed: boolean;
+  dataUpdatedAt: number | null;
 }
 
 export interface AppState {

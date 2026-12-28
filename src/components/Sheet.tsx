@@ -182,7 +182,7 @@ export function ConsentDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   onConfirm: (dontShowAgain: boolean) => void;
-  onCancel: () => void;
+  onCancel: (dontShowAgain?: boolean) => void;
 }) {
   const t = useT();
   const [dontShow, setDontShow] = useState(false);
@@ -191,7 +191,10 @@ export function ConsentDialog({
   }, [open]);
   if (!open) return null;
   return (
-    <div className="sheet-backdrop center-dialog" onMouseDown={(event) => event.target === event.currentTarget && onCancel()}>
+    <div
+      className="sheet-backdrop center-dialog"
+      onMouseDown={(event) => event.target === event.currentTarget && onCancel(dontShow)}
+    >
       <section className="dialog" role="dialog" aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
         <p>{message}</p>
@@ -200,7 +203,7 @@ export function ConsentDialog({
           <span>{checkboxLabel}</span>
         </label>
         <div className="dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+          <button type="button" className="btn btn-ghost" onClick={() => onCancel(dontShow)}>
             {cancelLabel ?? t('common.cancel')}
           </button>
           <button type="button" className="btn btn-primary" onClick={() => onConfirm(dontShow)}>
@@ -235,6 +238,60 @@ export function AlertDialog({
         <div className="dialog-actions">
           <button type="button" className="btn btn-primary" onClick={onClose}>
             {confirmLabel ?? t('common.ok')}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export interface ChoiceOption {
+  value: string;
+  label: string;
+  hint?: string;
+  danger?: boolean;
+}
+
+export function ChoiceDialog({
+  open,
+  title,
+  message,
+  options,
+  cancelLabel,
+  onSelect,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  message?: string;
+  options: ChoiceOption[];
+  cancelLabel?: string;
+  onSelect: (value: string) => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  if (!open) return null;
+  return (
+    <div className="sheet-backdrop center-dialog" onMouseDown={(event) => event.target === event.currentTarget && onCancel()}>
+      <section className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <h3>{title}</h3>
+        {message && <p>{message}</p>}
+        <div className="choice-list">
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={`btn ${option.danger ? 'btn-danger' : 'btn-ghost'} choice-option`}
+              onClick={() => onSelect(option.value)}
+            >
+              <strong>{option.label}</strong>
+              {option.hint && <small>{option.hint}</small>}
+            </button>
+          ))}
+        </div>
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            {cancelLabel ?? t('common.cancel')}
           </button>
         </div>
       </section>

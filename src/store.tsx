@@ -7,10 +7,10 @@ import { applyDueCardInvoices } from './lib/creditCard';
 import { todayISO } from './lib/date';
 import { uid } from './lib/stats';
 import { buildRatesFromUsdQuotes, fetchYahooQuotes, mergeRates } from './lib/rates';
-import { buildBackupSnapshot, restoreBackupSecrets } from './lib/backup';
-import { AUTO_LOCK_DELAY_MS, lockSettingsOf } from './lib/appLock';
-import { detectBrowserLanguage, getLanguage, getLocale, normalizeLanguage, setLanguage, tr, translate, type Language } from './lib/i18n';
-import { sanitizeState } from './lib/state';
+import { buildBackupSnapshot, normalizeCardAccountsForBackup, restoreBackupSecrets } from './lib/backup';
+import { lockSettingsOf, normalizeAutoLockDelay } from './lib/appLock';
+import { detectBrowserLanguage, detectSupportedBrowserLanguage, getLanguage, getLocale, normalizeLanguage, setLanguage, tr, translate, type Language } from './lib/i18n';
+import { sanitizeState, stateLastModifiedAt } from './lib/state';
 import {
   LEGACY_STORAGE_KEY,
   PROFILES_INDEX_VERSION,
@@ -27,6 +27,7 @@ import {
   deleteBackupFromDrive,
   downloadBackupFromDrive,
   fetchGoogleEmail,
+  getDriveBackupMeta,
   loadDriveSession,
   requestDriveToken,
   revokeDriveToken,
@@ -41,12 +42,19 @@ export interface ActionResult {
   error?: string;
 }
 
+export interface DriveCompare {
+  localModifiedAt: number | null;
+  remoteModifiedAt: number | null;
+  remoteNewer: boolean;
+}
+
 export interface DriveState {
   connected: boolean;
   email: string | null;
   connecting: boolean;
   syncing: boolean;
   needsReconnect: boolean;
+  compare: DriveCompare | null;
 }
 
 export interface RatesState {
@@ -95,12 +103,15 @@ export interface StoreValue {
   pushDrive: () => Promise<ActionResult>;
   pullDrive: () => Promise<ActionResult>;
   deleteDriveBackup: () => Promise<ActionResult>;
+  clearDriveCompare: () => void;
   setState: (updater: (prev: AppState) => AppState) => void;
   completeOnboarding: (options: { userName: string; mainCurrency: string; sample: boolean; language?: Language }) => void;
   saveEntry: (entry: Entry) => void;
   setEntryStatus: (id: string, status: EntryStatus) => void;
   deleteEntry: (id: string) => void;
+  deleteEntryScope: (id: string, scope: 'single' | 'following') => void;
   saveAccount: (account: Account) => void;
+  moveAccount: (id: string, direction: -1 | 1) => void;
   deleteAccount: (id: string) => ActionResult;
   saveCategory: (category: Category) => void;
   deleteCategory: (id: string) => ActionResult;
@@ -110,11 +121,13 @@ export interface StoreValue {
   deleteBudget: (id: string) => void;
   saveRecurring: (rec: Recurring) => void;
   deleteRecurring: (id: string) => void;
+  deleteRecurringWithScope: (id: string, includeFutureEntries: boolean) => void;
   setRecurringActive: (id: string, active: boolean) => void;
   runRecurringNow: (id: string) => void;
   saveReceipt: (receipt: Receipt) => void;
   deleteReceipt: (id: string) => void;
   commitImport: (entries: Entry[], record: Omit<ImportRecord, 'id' | 'importedAt' | 'count'>) => ImportCommitResult;
+  deleteImportRecord: (importId: string, deleteEntryIds: string[]) => void;
   updateSettings: (patch: Partial<AppState['settings']>) => void;
   changeMainCurrency: (code: string) => void;
   setRate: (code: string, rate: number) => void;
@@ -141,8 +154,44 @@ function stateSignature(state: AppState | null): string {
       appLockPinSalt: '',
       appLockBiometric: false,
       appLockCredentialId: '',
+      appLockAutoLockMs: 0,
+      driveReconnectNoticeDismissed: false,
+      dataUpdatedAt: null,
     },
   });
+}
+
+function contentSignature(state: AppState): string {
+  const { settings, ...rest } = state;
+  return JSON.stringify({
+    ...rest,
+    settings: {
+      onboarded: settings.onboarded,
+      userName: settings.userName,
+      mainCurrency: settings.mainCurrency,
+      enabledCurrencies: settings.enabledCurrencies,
+      btcInSats: settings.btcInSats,
+      theme: settings.theme,
+      language: settings.language,
+      virtualKeypad: settings.virtualKeypad,
+      driveClientId: settings.driveClientId,
+      driveAutoSync: settings.driveAutoSync,
+      aiProvider: settings.aiProvider,
+      aiReceiptConsent: settings.aiReceiptConsent,
+      aiConsistencyConsent: settings.aiConsistencyConsent,
+      aiEvaluationConsent: settings.aiEvaluationConsent,
+      aiOwnBaseUrl: settings.aiOwnBaseUrl,
+      aiOwnApiKey: settings.aiOwnApiKey,
+      aiOwnModel: settings.aiOwnModel,
+      backupIncludeAiKeys: settings.backupIncludeAiKeys,
+      sampleDataActive: settings.sampleDataActive,
+      hideValuesByDefault: settings.hideValuesByDefault,
+    },
+  });
+}
+
+function isBrowserOnline(): boolean {
+  return typeof navigator === 'undefined' || navigator.onLine !== false;
 }
 
 function driveErrorMessage(error: unknown, fallbackKey: 'drive.errorConnect' | 'drive.errorSync'): string {
@@ -179,6 +228,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [driveConnecting, setDriveConnecting] = useState(false);
   const [driveSyncing, setDriveSyncing] = useState(false);
   const [driveNeedsReconnect, setDriveNeedsReconnect] = useState(false);
+  const [driveCompare, setDriveCompare] = useState<DriveCompare | null>(null);
   const [ratesLoading, setRatesLoading] = useState(false);
   const [ratesError, setRatesError] = useState<string | null>(null);
   const [appUnlocked, setAppUnlocked] = useState(false);
@@ -189,9 +239,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const draftRef = useRef(draft);
   const stateRef = useRef<AppState | null>(null);
   const hiddenAtRef = useRef<number | null>(null);
+  const lastActivityRef = useRef<number>(Date.now());
   const driveTokenRef = useRef<DriveToken | null>(null);
   const driveEmailRef = useRef<string | null>(null);
   const driveNeedsReconnectRef = useRef(false);
+  const driveCompareRef = useRef<DriveCompare | null>(null);
   const driveUserIdRef = useRef<string | null>(null);
   const driveSessionKnownRef = useRef(false);
   const driveRefreshRef = useRef<Promise<DriveToken | null> | null>(null);
@@ -206,6 +258,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   driveTokenRef.current = driveToken;
   driveEmailRef.current = driveEmail;
   driveNeedsReconnectRef.current = driveNeedsReconnect;
+  driveCompareRef.current = driveCompare;
 
   const onboarding = profiles.length === 0 || creatingNewUser;
   const activeProfile = onboarding ? null : (profiles.find((profile) => profile.id === activeUserId) ?? null);
@@ -275,6 +328,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     persistDriveSession(userId, null, email);
   }, [persistDriveSession]);
 
+  const clearDriveCompare = useCallback(() => {
+    driveCompareRef.current = null;
+    setDriveCompare(null);
+  }, []);
+
   const releaseDriveSession = useCallback(() => {
     driveRefreshRef.current = null;
     driveTokenRef.current = null;
@@ -283,9 +341,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     driveEmailRef.current = null;
     driveNeedsReconnectRef.current = false;
     lastSyncedSignatureRef.current = null;
+    driveCompareRef.current = null;
     setDriveToken(null);
     setDriveEmail(null);
     setDriveNeedsReconnect(false);
+    setDriveCompare(null);
   }, []);
 
   const renewDriveToken = useCallback(async (force = false): Promise<DriveToken | null> => {
@@ -311,7 +371,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     driveRefreshRef.current = task;
     try {
       const token = await task;
-      if (!token && userId === activeUserIdRef.current) {
+      if (!token && userId === activeUserIdRef.current && isBrowserOnline()) {
         const existing = driveTokenRef.current;
         if (!existing || existing.expiresAt <= Date.now()) markDriveReconnect(userId);
       }
@@ -331,7 +391,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (renewed) token = renewed;
     }
     if (!token || token.expiresAt <= Date.now()) {
-      if (userId === activeUserIdRef.current) markDriveReconnect(userId);
+      if (userId === activeUserIdRef.current && isBrowserOnline()) markDriveReconnect(userId);
       throw new DriveError('auth', 'Session expired');
     }
     try {
@@ -343,13 +403,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           try {
             return await operation(renewed.accessToken);
           } catch (retryError) {
-            if (retryError instanceof DriveError && retryError.code === 'auth' && userId === activeUserIdRef.current) {
+            if (retryError instanceof DriveError && retryError.code === 'auth' && userId === activeUserIdRef.current && isBrowserOnline()) {
               markDriveReconnect(userId);
             }
             throw retryError;
           }
         }
-        if (userId === activeUserIdRef.current) markDriveReconnect(userId);
+        if (userId === activeUserIdRef.current && isBrowserOnline()) markDriveReconnect(userId);
       }
       throw error;
     }
@@ -453,13 +513,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [hydrated, profiles, activeUserId]);
 
   const setState = useCallback((updater: (prev: AppState) => AppState) => {
+    const apply = (prev: AppState): AppState => {
+      const next = updater(prev);
+      if (next === prev) return next;
+      if (contentSignature(next) === contentSignature(prev)) return next;
+      return { ...next, settings: { ...next.settings, dataUpdatedAt: Date.now() } };
+    };
     if (creatingNewUserRef.current || profilesRef.current.length === 0) {
-      setDraft((prev) => updater(prev));
+      setDraft((prev) => apply(prev));
       return;
     }
     const id = activeUserIdRef.current;
     if (!id) return;
-    setProfiles((prev) => prev.map((profile) => (profile.id === id ? { ...profile, state: updater(profile.state) } : profile)));
+    setProfiles((prev) => prev.map((profile) => (profile.id === id ? { ...profile, state: apply(profile.state) } : profile)));
   }, []);
 
   const ratesFailureMessage = useCallback((baseKey: 'rates.errorFetch' | 'rates.errorMissing'): string => {
@@ -548,6 +614,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [applyRecurring]);
 
   useEffect(() => {
+    const autoLockDelay = (): number => {
+      const settings = stateRef.current?.settings;
+      if (!settings?.appLockEnabled) return 0;
+      return normalizeAutoLockDelay(settings.appLockAutoLockMs);
+    };
+    const markActivity = () => {
+      lastActivityRef.current = Date.now();
+    };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         hiddenAtRef.current = Date.now();
@@ -555,10 +629,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       const hiddenAt = hiddenAtRef.current;
       hiddenAtRef.current = null;
-      if (hiddenAt !== null && Date.now() - hiddenAt >= AUTO_LOCK_DELAY_MS) setAppUnlocked(false);
+      lastActivityRef.current = Date.now();
+      const delay = autoLockDelay();
+      if (hiddenAt !== null && delay > 0 && Date.now() - hiddenAt >= delay) setAppUnlocked(false);
     };
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const delay = autoLockDelay();
+      if (delay <= 0) return;
+      if (Date.now() - lastActivityRef.current >= delay) setAppUnlocked(false);
+    }, 5000);
+    const activityEvents: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'touchstart', 'wheel'];
+    for (const eventName of activityEvents) window.addEventListener(eventName, markActivity, { passive: true });
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      for (const eventName of activityEvents) window.removeEventListener(eventName, markActivity);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   useEffect(() => {
@@ -629,7 +717,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
       startNewUser: () => {
         const active = profilesRef.current.find((profile) => profile.id === activeUserIdRef.current);
-        const lang = active ? active.state.settings.language : getLanguage();
+        const fallbackLang = active ? active.state.settings.language : getLanguage();
+        const lang = detectSupportedBrowserLanguage() ?? fallbackLang;
         setLanguage(lang);
         setDraft(makeDraft(lang));
         setCreatingNewUser(true);
@@ -640,7 +729,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         hiddenAtRef.current = null;
         setAppUnlocked(false);
       },
-      unlockApp: () => setAppUnlocked(true),
+      unlockApp: () => {
+        lastActivityRef.current = Date.now();
+        setAppUnlocked(true);
+      },
       enterUser: (userId) => {
         const target = profilesRef.current.find((profile) => profile.id === userId);
         if (!target) return;
@@ -655,6 +747,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
         setActiveUserId(userId);
         setCreatingNewUser(false);
+        lastActivityRef.current = Date.now();
         setAppUnlocked(true);
         hiddenAtRef.current = null;
       },
@@ -699,6 +792,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         connecting: driveConnecting,
         syncing: driveSyncing,
         needsReconnect: driveNeedsReconnect,
+        compare: driveCompare,
       },
       rates: {
         loading: ratesLoading,
@@ -723,8 +817,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (activeUserIdRef.current !== userId) return { ok: false, error: tr('drive.errorCancelled') };
           const email = await fetchGoogleEmail(token.accessToken);
           if (activeUserIdRef.current !== userId) return { ok: false, error: tr('drive.errorCancelled') };
+          const meta = await getDriveBackupMeta(token.accessToken);
+          if (activeUserIdRef.current !== userId) return { ok: false, error: tr('drive.errorCancelled') };
           applyFreshDriveToken(userId, token, email);
           lastSyncedSignatureRef.current = stateSignature(stateRef.current);
+          if (meta) {
+            const localModifiedAt = stateLastModifiedAt(stateRef.current ?? current);
+            const localTime = localModifiedAt > 0 ? localModifiedAt : null;
+            const remoteTime = meta.modifiedTime;
+            const compare: DriveCompare = {
+              localModifiedAt: localTime,
+              remoteModifiedAt: remoteTime,
+              remoteNewer: remoteTime !== null && (localTime === null || remoteTime > localTime),
+            };
+            driveCompareRef.current = compare;
+            setDriveCompare(compare);
+          } else {
+            clearDriveCompare();
+          }
           return { ok: true };
         } catch (error) {
           return { ok: false, error: driveErrorMessage(error, 'drive.errorConnect') };
@@ -732,6 +842,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setDriveConnecting(false);
         }
       },
+      clearDriveCompare,
       disconnectDrive: () => {
         const userId = driveUserIdRef.current ?? activeUserIdRef.current;
         const token = driveTokenRef.current;
@@ -750,9 +861,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         driveEmailRef.current = null;
         driveNeedsReconnectRef.current = false;
         lastSyncedSignatureRef.current = null;
+        driveCompareRef.current = null;
         setDriveToken(null);
         setDriveEmail(null);
         setDriveNeedsReconnect(false);
+        setDriveCompare(null);
       },
       pushDrive: async () => {
         const current = stateRef.current;
@@ -770,6 +883,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const signatureState: AppState = { ...current, settings: { ...current.settings, driveLastSyncedAt: now } };
           const snapshot = buildBackupSnapshot(current, now);
           await runDriveOperation((accessToken) => uploadBackupToDrive(accessToken, JSON.stringify(snapshot)));
+          clearDriveCompare();
           lastSyncedSignatureRef.current = stateSignature(signatureState);
           if (activeUserIdRef.current === targetId) {
             setProfiles((prev) =>
@@ -803,8 +917,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           } catch {
             return { ok: false, error: tr('store.invalidJson') };
           }
-          const clean = sanitizeState(parsed);
-          if (!clean) return { ok: false, error: tr('store.invalidBackup') };
+          const cleanRaw = sanitizeState(parsed);
+          if (!cleanRaw) return { ok: false, error: tr('store.invalidBackup') };
+          const clean = normalizeCardAccountsForBackup(cleanRaw);
           const current = stateRef.current;
           const now = Date.now();
           const restored: AppState = restoreBackupSecrets(
@@ -821,6 +936,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setLanguage(restored.settings.language);
           const localized = localizeState(restored, restored.settings.language);
           lastSyncedSignatureRef.current = stateSignature(localized);
+          clearDriveCompare();
           setState(() => localized);
           return { ok: true };
         } catch (error) {
@@ -840,6 +956,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         try {
           const deleted = await runDriveOperation((accessToken) => deleteBackupFromDrive(accessToken));
           if (!deleted) return { ok: false, error: tr('drive.errorNoFile') };
+          clearDriveCompare();
           lastSyncedSignatureRef.current = null;
           const targetId = activeUserIdRef.current;
           if (targetId) {
@@ -887,6 +1004,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         fresh.settings.userName = resolvedName;
         fresh.settings.language = lang;
         fresh.settings.sampleDataActive = sample;
+        fresh.settings.dataUpdatedAt = Date.now();
         let nextState: AppState;
         if (sample) {
           const seeded = sampleState(mainCurrency, lang);
@@ -904,6 +1022,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               ...nextState.settings,
               driveClientId: existingProfile.state.settings.driveClientId,
               driveAutoSync: existingProfile.state.settings.driveAutoSync,
+              driveReconnectNoticeDismissed: existingProfile.state.settings.driveReconnectNoticeDismissed,
               ...lockSettingsOf(existingProfile.state.settings),
             },
           };
@@ -937,11 +1056,64 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteEntry: (id) => {
         setState((prev) => ({ ...prev, entries: prev.entries.filter((entry) => entry.id !== id) }));
       },
+      deleteEntryScope: (id, scope) => {
+        setState((prev) => {
+          const target = prev.entries.find((entry) => entry.id === id);
+          if (!target) return prev;
+          const removeIds = new Set<string>([id]);
+          let removeRecurringId: string | null = null;
+          if (scope === 'following') {
+            if (target.installmentGroupId && target.installmentNumber) {
+              for (const entry of prev.entries) {
+                if (
+                  entry.installmentGroupId === target.installmentGroupId &&
+                  (entry.installmentNumber ?? 0) >= target.installmentNumber
+                ) {
+                  removeIds.add(entry.id);
+                }
+              }
+            } else if (target.recurringId) {
+              removeRecurringId = target.recurringId;
+              for (const entry of prev.entries) {
+                if (entry.recurringId === target.recurringId && entry.date >= target.date) removeIds.add(entry.id);
+              }
+            }
+          }
+          const removedReceiptIds = new Set(
+            prev.entries
+              .filter((entry) => removeIds.has(entry.id) && entry.receiptId)
+              .map((entry) => entry.receiptId as string),
+          );
+          const remainingEntries = prev.entries.filter((entry) => !removeIds.has(entry.id));
+          const stillUsedReceipts = new Set(
+            remainingEntries.map((entry) => entry.receiptId).filter((receiptId): receiptId is string => Boolean(receiptId)),
+          );
+          return {
+            ...prev,
+            entries: remainingEntries,
+            receipts: prev.receipts.filter(
+              (receipt) => !removedReceiptIds.has(receipt.id) || stillUsedReceipts.has(receipt.id),
+            ),
+            recurring: removeRecurringId ? prev.recurring.filter((rec) => rec.id !== removeRecurringId) : prev.recurring,
+          };
+        });
+      },
       saveAccount: (account) => {
         setState((prev) => {
           const exists = prev.accounts.some((item) => item.id === account.id);
           const accounts = exists ? prev.accounts.map((item) => (item.id === account.id ? account : item)) : [...prev.accounts, account];
           return applyDueCardInvoices({ ...prev, accounts }, todayISO()).state;
+        });
+      },
+      moveAccount: (id, direction) => {
+        setState((prev) => {
+          const index = prev.accounts.findIndex((account) => account.id === id);
+          const target = index + direction;
+          if (index < 0 || target < 0 || target >= prev.accounts.length) return prev;
+          const accounts = [...prev.accounts];
+          const [moved] = accounts.splice(index, 1);
+          accounts.splice(target, 0, moved);
+          return { ...prev, accounts };
         });
       },
       deleteAccount: (id) => {
@@ -1020,6 +1192,31 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       deleteRecurring: (id) => {
         setState((prev) => ({ ...prev, recurring: prev.recurring.filter((rec) => rec.id !== id) }));
       },
+      deleteRecurringWithScope: (id, includeFutureEntries) => {
+        setState((prev) => {
+          if (!includeFutureEntries) {
+            return { ...prev, recurring: prev.recurring.filter((rec) => rec.id !== id) };
+          }
+          const today = todayISO();
+          const removed = prev.entries.filter((entry) => entry.recurringId === id && entry.date >= today);
+          const removedIds = new Set(removed.map((entry) => entry.id));
+          const removedReceiptIds = new Set(
+            removed.map((entry) => entry.receiptId).filter((receiptId): receiptId is string => Boolean(receiptId)),
+          );
+          const remainingEntries = prev.entries.filter((entry) => !removedIds.has(entry.id));
+          const stillUsedReceipts = new Set(
+            remainingEntries.map((entry) => entry.receiptId).filter((receiptId): receiptId is string => Boolean(receiptId)),
+          );
+          return {
+            ...prev,
+            entries: remainingEntries,
+            receipts: prev.receipts.filter(
+              (receipt) => !removedReceiptIds.has(receipt.id) || stillUsedReceipts.has(receipt.id),
+            ),
+            recurring: prev.recurring.filter((rec) => rec.id !== id),
+          };
+        });
+      },
       setRecurringActive: (id, active) => {
         setState((prev) => ({ ...prev, recurring: prev.recurring.map((rec) => (rec.id === id ? { ...rec, active } : rec)) }));
       },
@@ -1088,22 +1285,56 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           count: accepted.length,
           importedAt: now,
         };
+        const linked = accepted.map((entry) => ({ ...entry, importId: importRecord.id }));
         setState((prev) => ({
           ...prev,
-          entries: [...prev.entries, ...accepted],
+          entries: [...prev.entries, ...linked],
           imports: [importRecord, ...prev.imports],
         }));
         return { ok: true, imported: accepted.length, skipped };
       },
+      deleteImportRecord: (importId, deleteEntryIds) => {
+        setState((prev) => {
+          const removeIds = new Set(deleteEntryIds);
+          const removed = prev.entries.filter((entry) => entry.importId === importId && removeIds.has(entry.id));
+          const removedIds = new Set(removed.map((entry) => entry.id));
+          const removedReceiptIds = new Set(
+            removed.map((entry) => entry.receiptId).filter((receiptId): receiptId is string => Boolean(receiptId)),
+          );
+          const remainingEntries = prev.entries
+            .filter((entry) => !removedIds.has(entry.id))
+            .map((entry) => {
+              if (entry.importId !== importId) return entry;
+              const next = { ...entry };
+              delete next.importId;
+              return next;
+            });
+          const stillUsedReceipts = new Set(
+            remainingEntries.map((entry) => entry.receiptId).filter((receiptId): receiptId is string => Boolean(receiptId)),
+          );
+          return {
+            ...prev,
+            entries: remainingEntries,
+            receipts: prev.receipts.filter(
+              (receipt) => !removedReceiptIds.has(receipt.id) || stillUsedReceipts.has(receipt.id),
+            ),
+            imports: prev.imports.filter((record) => record.id !== importId),
+          };
+        });
+      },
       updateSettings: (patch) => {
         if (patch.language) setLanguage(normalizeLanguage(patch.language));
+        const normalizedPatch: Partial<AppState['settings']> = { ...patch };
+        if ('appLockAutoLockMs' in patch) {
+          normalizedPatch.appLockAutoLockMs = normalizeAutoLockDelay(patch.appLockAutoLockMs);
+        }
         setState((prev) => {
-          const language = normalizeLanguage(patch.language ?? prev.settings.language);
+          const language = normalizeLanguage(normalizedPatch.language ?? prev.settings.language);
           const next: AppState = {
             ...prev,
-            settings: { ...prev.settings, ...patch, language },
+            settings: { ...prev.settings, ...normalizedPatch, language },
           };
-          if (patch.language && language !== prev.settings.language) {
+          if (normalizedPatch.language && language !== prev.settings.language) {
             return localizeState(next, language);
           }
           return next;
@@ -1149,8 +1380,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       importState: (raw) => {
         try {
           const parsed = JSON.parse(raw);
-          const clean = sanitizeState(parsed);
-          if (!clean) return { ok: false, error: tr('store.invalidBackup') };
+          const cleanRaw = sanitizeState(parsed);
+          if (!cleanRaw) return { ok: false, error: tr('store.invalidBackup') };
+          const clean = normalizeCardAccountsForBackup(cleanRaw);
           setLanguage(clean.settings.language);
           setState(() => localizeState(restoreBackupSecrets(clean, stateRef.current), clean.settings.language));
           return { ok: true };
@@ -1163,7 +1395,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const currency = prev.settings.mainCurrency;
           const lang = prev.settings.language;
           const fresh = createInitialState(currency, lang);
-          fresh.settings = { ...prev.settings, onboarded: true, sampleDataActive: sample };
+          fresh.settings = { ...prev.settings, onboarded: true, sampleDataActive: sample, dataUpdatedAt: Date.now() };
           if (sample) {
             const seeded = sampleState(currency, lang);
             seeded.settings = fresh.settings;
@@ -1187,6 +1419,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     driveConnecting,
     driveSyncing,
     driveNeedsReconnect,
+    driveCompare,
+    clearDriveCompare,
     ratesLoading,
     ratesError,
     refreshRates,

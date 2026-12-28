@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from '../data/defaults';
 import { defaultRatesFor } from './currencies';
 import { normalizeEntryStatus } from './entryStatus';
 import { normalizeLanguage } from './i18n';
+import { normalizeAutoLockDelay } from './appLock';
 
 const GEMINI_OPENAI_COMPAT_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 
@@ -41,6 +42,8 @@ export function sanitizeSettings(raw: unknown): Settings {
   const lockPinSalt = typeof raw.appLockPinSalt === 'string' ? raw.appLockPinSalt.slice(0, 100) : '';
   const appLockEnabled = raw.appLockEnabled === true && lockPinHash.length > 0 && lockPinSalt.length > 0;
   const appLockCredentialId = typeof raw.appLockCredentialId === 'string' ? raw.appLockCredentialId.slice(0, 500) : '';
+  const dataUpdatedAt =
+    typeof raw.dataUpdatedAt === 'number' && Number.isFinite(raw.dataUpdatedAt) && raw.dataUpdatedAt > 0 ? raw.dataUpdatedAt : null;
   return {
     onboarded: raw.onboarded === true,
     userName: typeof raw.userName === 'string' ? raw.userName : '',
@@ -70,6 +73,10 @@ export function sanitizeSettings(raw: unknown): Settings {
     appLockPinSalt: appLockEnabled ? lockPinSalt : '',
     appLockBiometric: appLockEnabled && raw.appLockBiometric === true && appLockCredentialId.length > 0,
     appLockCredentialId: appLockEnabled ? appLockCredentialId : '',
+    appLockAutoLockMs: normalizeAutoLockDelay(raw.appLockAutoLockMs),
+    hideValuesByDefault: raw.hideValuesByDefault !== false,
+    driveReconnectNoticeDismissed: raw.driveReconnectNoticeDismissed === true,
+    dataUpdatedAt,
   };
 }
 
@@ -139,6 +146,9 @@ function sanitizeEntry(entry: unknown): Entry {
   const invoiceKey = typeof entry.invoiceKey === 'string' && entry.invoiceKey.trim() ? entry.invoiceKey.trim().slice(0, 160) : undefined;
   if (invoiceKey) next.invoiceKey = invoiceKey;
   else delete next.invoiceKey;
+  const importId = typeof entry.importId === 'string' && entry.importId.trim() ? entry.importId.trim().slice(0, 100) : undefined;
+  if (importId) next.importId = importId;
+  else delete next.importId;
   return next;
 }
 
@@ -150,6 +160,7 @@ function sanitizeAccount(account: unknown): Account {
     return day !== undefined && day <= 31 ? day : undefined;
   };
   if (next.type === 'credit') {
+    if (Object.is(next.initialBalance, -0)) next.initialBalance = 0;
     const closing = validDay(account.statementClosingDay);
     const due = validDay(account.paymentDueDay);
     const linked = typeof account.linkedAccountId === 'string' && account.linkedAccountId.trim() && account.linkedAccountId !== next.id
@@ -207,4 +218,21 @@ export function sanitizeState(raw: unknown): AppState | null {
     receipts: Array.isArray(raw.receipts) ? raw.receipts.map((receipt) => sanitizeReceipt(receipt)) : [],
     imports: Array.isArray(raw.imports) ? (raw.imports as ImportRecord[]) : [],
   };
+}
+
+export function stateLastModifiedAt(state: AppState): number {
+  const stored = state.settings.dataUpdatedAt;
+  let latest = typeof stored === 'number' && Number.isFinite(stored) && stored > 0 ? stored : 0;
+  const bump = (value: unknown) => {
+    if (typeof value === 'number' && Number.isFinite(value) && value > latest) latest = value;
+  };
+  for (const entry of state.entries) {
+    bump(entry.updatedAt);
+    bump(entry.createdAt);
+  }
+  for (const receipt of state.receipts) bump(receipt.updatedAt);
+  for (const budget of state.budgets) bump(budget.createdAt);
+  for (const rec of state.recurring) bump(rec.createdAt);
+  for (const record of state.imports) bump(record.importedAt);
+  return latest;
 }

@@ -5,9 +5,11 @@ import { currencyInfo, roundAmount } from '../lib/currencies';
 import { convertCurrency } from '../lib/exchange';
 import { FREQUENCIES, frequencyLabel, recurringFrequencyLabel } from '../lib/recurring';
 import { parseAmountInput } from '../lib/math';
+import { formatDateShort, todayISO } from '../lib/date';
 import { useT } from '../lib/i18n';
 import { Icon } from './Icons';
-import { ConfirmDialog, Sheet } from './Sheet';
+import { ChoiceDialog, Sheet } from './Sheet';
+import { MoneyInput } from './MoneyInput';
 
 export function RecurringSheet({
   open,
@@ -20,7 +22,7 @@ export function RecurringSheet({
   rec: Recurring | null;
   notify: (message: string) => void;
 }) {
-  const { saveRecurring, deleteRecurring, state } = useStore();
+  const { saveRecurring, deleteRecurringWithScope, state } = useStore();
   const t = useT();
   const [description, setDescription] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -37,7 +39,7 @@ export function RecurringSheet({
     const opCurrency = rec.opCurrency || rec.currency;
     const opAmount = typeof rec.opAmount === 'number' && rec.opAmount > 0 ? rec.opAmount : rec.amount;
     setDescription(rec.description);
-    setAmountText(String(opAmount).replace('.', ','));
+    setAmountText(String(opAmount));
     setFrequency(rec.frequency);
     setInterval(rec.interval);
     setNextDate(rec.nextDate);
@@ -88,10 +90,15 @@ export function RecurringSheet({
     onClose();
   };
 
-  const handleDelete = () => {
-    deleteRecurring(rec.id);
+  const today = todayISO();
+  const futureEntries = state.entries.filter((entry) => entry.recurringId === rec.id && entry.date >= today);
+  const futureFrom = futureEntries.length > 0 ? futureEntries.map((entry) => entry.date).sort()[0] : rec.nextDate;
+
+  const handleDeleteScope = (scope: string) => {
+    const includeFuture = scope === 'withFuture';
+    deleteRecurringWithScope(rec.id, includeFuture);
     setConfirmDelete(false);
-    notify(t('recurring.deleted'));
+    notify(includeFuture ? t('recurring.deletedWithFuture', { count: futureEntries.length }) : t('recurring.deleted'));
     onClose();
   };
 
@@ -108,7 +115,12 @@ export function RecurringSheet({
           </label>
           <label className="labeled-input">
             <span>{t('recurring.amount', { currency: currencyInfo(operationCurrency).code })}</span>
-            <input className="text-input" inputMode="decimal" value={amountText} onChange={(event) => setAmountText(event.target.value)} />
+            <MoneyInput
+              value={amountText}
+              onChange={setAmountText}
+              currency={operationCurrency}
+              prefix={currencyInfo(operationCurrency).symbol}
+            />
           </label>
           <div className="form-row">
             <label className="labeled-input">
@@ -173,13 +185,24 @@ export function RecurringSheet({
         </div>
       </Sheet>
 
-      <ConfirmDialog
+      <ChoiceDialog
         open={confirmDelete}
-        title={t('recurring.deleteTitle')}
-        message={t('recurring.deleteMessage')}
-        confirmLabel={t('common.delete')}
-        danger
-        onConfirm={handleDelete}
+        title={t('recurring.scopeTitle')}
+        message={t('recurring.scopeMessage')}
+        options={[
+          {
+            value: 'only',
+            label: t('recurring.scopeOnlyRule'),
+            hint: t('recurring.scopeOnlyRuleHint'),
+          },
+          {
+            value: 'withFuture',
+            label: t('recurring.scopeWithFuture'),
+            hint: t('recurring.scopeWithFutureHint', { count: futureEntries.length, date: formatDateShort(futureFrom) }),
+            danger: true,
+          },
+        ]}
+        onSelect={handleDeleteScope}
         onCancel={() => setConfirmDelete(false)}
       />
     </>

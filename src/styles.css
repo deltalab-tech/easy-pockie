@@ -4659,3 +4659,201 @@ button.cf-upcoming-row:active {
     padding: 48px 32px;
   }
 }
+
+.screen-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.amount-input,
+.money-field-input {
+  text-align: right;
+  direction: ltr;
+  font-variant-numeric: tabular-nums;
+}
+
+.money-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.money-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.money-field-prefix {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-soft);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.money-field-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 10px 0;
+}
+
+.fee-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.fee-row .fee-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.fee-mode-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.fee-mode-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-soft);
+  white-space: nowrap;
+}
+
+.segmented.mini {
+  padding: 2px;
+  gap: 2px;
+  border-radius: 10px;
+}
+
+.segmented.mini button {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+
+.fee-mode-hint {
+  margin-top: -4px;
+}
+
+.receipt-processing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.choice-option {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  height: auto;
+  padding: 10px 12px;
+  text-align: left;
+  white-space: normal;
+}
+
+.choice-option small {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.compare-times {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.compare-times div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.compare-times small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.compare-times strong {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.compare-newer {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.account-card-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-order-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.account-order-actions .icon-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.import-delete-description {
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cashflow-filters .form-row + .form-row {
+  margin-top: 8px;
+}
