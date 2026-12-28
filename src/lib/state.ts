@@ -191,6 +191,9 @@ function sanitizeRecurring(rec: unknown): Recurring {
   if (!isRecord(rec)) return rec as Recurring;
   const next: Recurring = { ...(rec as unknown as Recurring) };
   sanitizeOperationFields(next, rec);
+  const occurrenceCount = positiveInteger(rec.occurrenceCount);
+  if (occurrenceCount !== undefined) next.occurrenceCount = occurrenceCount;
+  else delete next.occurrenceCount;
   return next;
 }
 

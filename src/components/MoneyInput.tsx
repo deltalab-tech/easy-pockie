@@ -33,7 +33,6 @@ export function MoneyInput({
       maxDecimals: currencyInfo(currency).decimals,
       group: separators.group,
       decimal: separators.decimal,
-      padDecimals: true,
     };
   }, [currency]);
   const inputRef = useRef<HTMLInputElement | null>(null);

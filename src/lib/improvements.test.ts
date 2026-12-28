@@ -14,7 +14,12 @@ import { areMoneyValuesHidden, formatMoney, formatMoneyValue, setMoneyValuesHidd
 import { normalizeCardAccountsForBackup, buildBackupSnapshot, restoreBackupSecrets } from './backup';
 import { normalizeAutoLockDelay, lockSettingsOf, LOCK_SETTINGS_RESET } from './appLock';
 import { feeCurrencyOf, netOperationAmount, transferAmounts } from './exchange';
-import { createEntryFromRecurring } from './recurring';
+import {
+  applyDueRecurring,
+  createEntryFromRecurring,
+  occurrenceEndFromCount,
+  recurringOccurrenceDates,
+} from './recurring';
 import { buildReceiptMessages, parseReceiptDraft } from './receipt';
 import { buildCashflow } from './cashflow';
 import { detectSupportedBrowserLanguage, setLanguage } from './i18n';
@@ -74,15 +79,15 @@ describe('localized amount typing', () => {
     expect(formatAmountExpression('12.', { group: ',', decimal: '.' })).toBe('12.');
   });
 
-  it('shows the currency decimal separator with padded decimal places while typing', () => {
-    const brl = { maxDecimals: 2, group: ',', decimal: '.', padDecimals: true };
-    expect(formatAmountExpression('1234', brl)).toBe('1,234.00');
-    expect(formatAmountExpression('1234.5', brl)).toBe('1,234.50');
-    expect(formatAmountExpression('12.', brl)).toBe('12.00');
-    expect(formatAmountExpression('1234', { maxDecimals: 0, group: ',', decimal: '.', padDecimals: true })).toBe('1,234');
+  it('formats decimal places when a decimal separator is used', () => {
+    const brl = { maxDecimals: 2, group: ',', decimal: '.' };
+    expect(formatAmountExpression('1234', brl)).toBe('1,234');
+    expect(formatAmountExpression('1234.5', brl)).toBe('1,234.5');
+    expect(formatAmountExpression('1234.50', brl)).toBe('1,234.50');
+    expect(formatAmountExpression('12.', brl)).toBe('12.');
     expect(displayCaretForRaw('1234', 4, brl)).toBe(5);
-    expect(rawCaretFromDisplay('1234', 9, brl)).toBe(4);
-    expect(normalizeAmountNumberInput('1,2345.00', brl, '1,234.00')).toBe('12345.00');
+    expect(rawCaretFromDisplay('1234', 5, brl)).toBe(4);
+    expect(normalizeAmountNumberInput('1,2345.5', brl, '1,234')).toBe('12345.5');
   });
 
   it('maps carets between raw and formatted values', () => {
@@ -223,6 +228,71 @@ describe('fees on expenses and incomes', () => {
     expect(expense).toMatchObject({ amount: 60, fee: 2, feeMode: 'add', opAmount: 10, opCurrency: 'USD' });
     const income = createEntryFromRecurring({ ...base, id: 'r2', type: 'income', fee: 2, feeMode: 'deduct' }, '2026-03-10', state, 1000);
     expect(income).toMatchObject({ amount: 40, fee: 2, feeMode: 'deduct', opAmount: 10, opCurrency: 'USD' });
+  });
+});
+
+describe('recurrence expansion', () => {
+  const baseRec: Recurring = {
+    id: 'r1',
+    type: 'expense',
+    amount: 50,
+    currency: 'BRL',
+    accountId: 'bank',
+    description: 'Rent',
+    tags: [],
+    frequency: 'monthly',
+    interval: 1,
+    startDate: '2026-01-15',
+    endDate: '2026-06-15',
+    nextDate: '2026-02-15',
+    active: true,
+    createdAt: 1,
+  };
+
+  it('computes the end date from the number of occurrences and lists schedule dates', () => {
+    expect(
+      occurrenceEndFromCount({ startDate: '2026-01-15', frequency: 'monthly', interval: 1 }, 6),
+    ).toBe('2026-06-15');
+    expect(recurringOccurrenceDates(baseRec, '2026-01-15', '2027-01-15')).toEqual([
+      '2026-02-15',
+      '2026-03-15',
+      '2026-04-15',
+      '2026-05-15',
+      '2026-06-15',
+    ]);
+  });
+
+  it('skips already materialized occurrences while advancing the recurring next date', () => {
+    const state = makeState({
+      recurring: [baseRec],
+      entries: [
+        makeEntry({ id: 'mat-feb', date: '2026-02-15', recurringId: 'r1', status: 'pending' }),
+        makeEntry({ id: 'mat-mar', date: '2026-03-15', recurringId: 'r1', status: 'pending' }),
+      ],
+    });
+    const result = applyDueRecurring(state, '2026-03-20', 1000);
+    expect(result.created).toBe(0);
+    expect(result.state.entries).toHaveLength(2);
+    expect(result.state.recurring[0].nextDate).toBe('2026-04-15');
+  });
+
+  it('does not double count projected recurring entries in cash flow', () => {
+    const state = makeState({
+      settings: { ...makeState().settings, mainCurrency: 'BRL', rates: { BRL: 1 } },
+      recurring: [{ ...baseRec, endDate: null, nextDate: '2026-03-15' }],
+      entries: [
+        makeEntry({ id: 'mar', amount: 50, date: '2026-03-15', recurringId: 'r1', status: 'pending' }),
+        makeEntry({ id: 'apr', amount: 50, date: '2026-04-15', recurringId: 'r1', status: 'pending' }),
+      ],
+    });
+    const result = buildCashflow(state, { today: '2026-03-10', pastMonths: 0, futureMonths: 2 });
+    expect(result.months.find((row) => row.month === '2026-03')?.expense).toBe(50);
+    expect(result.months.find((row) => row.month === '2026-04')?.expense).toBe(50);
+    expect(result.months.find((row) => row.month === '2026-05')?.expense).toBe(50);
+    expect(result.upcoming.map((item) => item.date)).toEqual(['2026-03-15', '2026-04-15', '2026-05-15']);
+    expect(result.upcoming[0].origin).toBe('entry');
+    expect(result.upcoming[1].origin).toBe('entry');
+    expect(result.upcoming[2].origin).toBe('recurring');
   });
 });
 

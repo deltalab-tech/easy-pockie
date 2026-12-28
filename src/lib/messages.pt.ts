@@ -331,7 +331,7 @@ export const pt = {
   'entrySheet.clearEndAria': 'Limpar data final',
   'entrySheet.datePastHint': 'Data passada: o lançamento entra no saldo e no histórico.',
   'entrySheet.dateFutureHint': 'Lançamento futuro: será indicado no calendário e incluído na projeção do fluxo de caixa. Quando a data chegar, você confirmará se foi realizado.',
-  'entrySheet.recurringHint': 'Parte de uma série recorrente. A alteração vale só para esta ocorrência.',
+  'entrySheet.recurringHint': 'Recorrência. As opções de recorrência valem para a série inteira; os demais campos valem somente para este lançamento.',
   'entrySheet.installmentTitle': 'Parcelamento',
   'entrySheet.installmentCount': 'Número de parcelas',
   'entrySheet.installmentCountAria': 'Número de parcelas',
@@ -879,7 +879,7 @@ export const pt = {
   'account.creditBalanceHint': 'Para cartão de crédito, o saldo inicial aparece com sinal de menos por padrão.',
   'account.creditPositive': 'Saldo positivo',
   'account.creditPositiveHint': 'Quando ativado, o saldo inicial é exibido e salvo como saldo positivo.',
-  'entrySheet.deleteScopeMessage': 'Escolha o que deseja excluir. Lançamentos passados já conferidos ou pagos são mantidos.',
+  'entrySheet.deleteScopeMessage': 'Escolha o que deseja excluir.',
   'entrySheet.deleteOnlyThis': 'Excluir somente este lançamento',
   'entrySheet.deleteOnlyThisHint': '{date} · {amount}',
   'entrySheet.deleteFollowingInstallments': 'Excluir esta e as próximas parcelas',
@@ -942,6 +942,10 @@ export const pt = {
   'analysis.sectionsAria': 'Seções de análises',
   'cashflow.expandFuture': 'Mostrar todos os lançamentos futuros',
   'cashflow.collapseFuture': 'Mostrar menos',
+  'entrySheet.repeatCountLabel': 'Número de vezes (opcional)',
+  'entrySheet.repeatCountAria': 'Número de ocorrências',
+  'recurring.occurrenceCount': 'Número de ocorrências (opcional)',
+  'recurring.timesCount': '{count} vezes',
 } as const;
 
 export type MessageKey = keyof typeof pt;

@@ -15,7 +15,7 @@ import {
 } from '../lib/math';
 import { addDays, addMonthsClamped, formatDateShort, todayISO } from '../lib/date';
 import { CURRENCIES, currencyInfo, currencyName, formatMoney, formatMoneyValue, formatNumber, numberSeparators, roundAmount } from '../lib/currencies';
-import { anchorDayOf } from '../lib/recurring';
+import { nextOccurrenceAfter, occurrenceEndFromCount } from '../lib/recurring';
 import { entryStatus } from '../lib/entryStatus';
 import { uid } from '../lib/stats';
 import { convertCurrency, feeModeOf, netOperationAmount, rateOrOne, transferAmounts } from '../lib/exchange';
@@ -121,7 +121,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const store = useStore();
   const t = useT();
   const { state } = store;
-  const { settings, accounts, categories, tags: allTags, budgets, receipts } = state;
+  const { settings, accounts, categories, tags: allTags, budgets, receipts, recurring } = state;
+  const linkedRecurring = entry?.recurringId ? recurring.find((rec) => rec.id === entry.recurringId) : undefined;
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
@@ -145,6 +146,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const [repeat, setRepeat] = useState<'none' | RepeatFrequency>('none');
   const [repeatInterval, setRepeatInterval] = useState(1);
   const [repeatEnd, setRepeatEnd] = useState('');
+  const [repeatCount, setRepeatCount] = useState('');
+  const [repeatActive, setRepeatActive] = useState(true);
   const [picker, setPicker] = useState<'account' | 'toAccount' | 'category' | null>(null);
   const [newTagMode, setNewTagMode] = useState(false);
   const [newTagName, setNewTagName] = useState('');
@@ -201,6 +204,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     setRepeat('none');
     setRepeatInterval(1);
     setRepeatEnd('');
+    setRepeatCount('');
+    setRepeatActive(true);
     if (entry) {
       const entryOpCurrency = entry.opCurrency || entry.currency;
       const entryOpAmount =
@@ -237,6 +242,13 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       setLocation(entry.location ?? '');
       setStatus(entryStatus(entry));
       setShowMore(Boolean(entry.location));
+      if (linkedRecurring) {
+        setRepeat(linkedRecurring.frequency);
+        setRepeatInterval(linkedRecurring.interval);
+        setRepeatEnd(linkedRecurring.endDate ?? '');
+        setRepeatCount(linkedRecurring.occurrenceCount ? String(linkedRecurring.occurrenceCount) : '');
+        setRepeatActive(linkedRecurring.active);
+      }
       const linkedReceipt = entry.receiptId ? receiptsRef.current.find((item) => item.id === entry.receiptId) : undefined;
       setReceipt(
         linkedReceipt
@@ -281,7 +293,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       setRepeat('monthly');
       setRepeatInterval(1);
     }
-  }, [open, entry, initialType, initialDate, startRecurring, activeAccounts, accounts, categories, settings.mainCurrency]);
+  }, [open, entry, initialType, initialDate, startRecurring, activeAccounts, accounts, categories, settings.mainCurrency, linkedRecurring]);
 
   const fromAccount = accounts.find((account) => account.id === accountId);
   const toAccount = accounts.find((account) => account.id === toAccountId);
@@ -298,7 +310,6 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       maxDecimals: currencyInfo(resolvedOpCurrency).decimals,
       group: separators.group,
       decimal: separators.decimal,
-      padDecimals: true,
     };
   }, [resolvedOpCurrency]);
   const formattedAmount = formatAmountExpression(expression, amountFormat);
@@ -683,6 +694,19 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       setError(t('entrySheet.errorRepeatEnd'));
       return;
     }
+    const repeatStep = Math.max(1, Math.floor(repeatInterval) || 1);
+    const parsedRepeatCount = repeat !== 'none' && repeatCount.trim() !== '' ? Math.floor(Number(repeatCount)) : null;
+    const validRepeatCount =
+      parsedRepeatCount !== null && Number.isFinite(parsedRepeatCount) && parsedRepeatCount >= 1
+        ? Math.min(999, parsedRepeatCount)
+        : null;
+    const seriesStartDate = linkedRecurring?.startDate ?? date;
+    const countEndDate =
+      repeat !== 'none' && validRepeatCount !== null
+        ? occurrenceEndFromCount({ startDate: seriesStartDate, frequency: repeat, interval: repeatStep }, validRepeatCount)
+        : null;
+    let effectiveRepeatEnd: string | null = repeat !== 'none' ? repeatEnd || null : null;
+    if (countEndDate && (!effectiveRepeatEnd || countEndDate < effectiveRepeatEnd)) effectiveRepeatEnd = countEndDate;
     const fee = parseFeeInput(feeText);
     if (fee === null) {
       setError(t('entrySheet.errorFee'));
@@ -847,13 +871,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     let recurringCreated = false;
     if (!entry && repeat !== 'none') {
       const recId = uid('rec');
-      const interval = Math.max(1, Math.floor(repeatInterval) || 1);
-      const anchor = anchorDayOf(date);
-      let nextDate: string;
-      if (repeat === 'daily') nextDate = addDays(date, interval);
-      else if (repeat === 'weekly') nextDate = addDays(date, 7 * interval);
-      else if (repeat === 'monthly') nextDate = addMonthsClamped(date, interval, anchor);
-      else nextDate = addMonthsClamped(date, 12 * interval, anchor);
+      const interval = repeatStep;
+      const nextDate = date > today ? date : nextOccurrenceAfter({ startDate: date, frequency: repeat, interval }, date);
       const rec: Recurring = {
         id: recId,
         type,
@@ -866,11 +885,12 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         frequency: repeat,
         interval,
         startDate: date,
-        endDate: repeatEnd || null,
+        endDate: effectiveRepeatEnd,
         nextDate,
         active: true,
         createdAt: now,
       };
+      if (validRepeatCount !== null) rec.occurrenceCount = validRepeatCount;
       if (nextEntry.opCurrency) rec.opCurrency = nextEntry.opCurrency;
       if (nextEntry.opAmount !== undefined) rec.opAmount = nextEntry.opAmount;
       if (nextEntry.fee !== undefined) rec.fee = nextEntry.fee;
@@ -878,14 +898,33 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       if (nextEntry.toCurrency) rec.toCurrency = nextEntry.toCurrency;
       if (nextEntry.toOpAmount !== undefined) rec.toOpAmount = nextEntry.toOpAmount;
       if (type === 'transfer' && toAccount) rec.toAccountId = toAccount.id;
-      store.saveRecurring(rec);
+      nextEntry.recurringId = recId;
+      store.createRecurringSeries(rec, nextEntry);
+      if (receiptToSave) store.saveReceipt(receiptToSave);
+      if (removedReceiptId && removedReceiptId !== receiptToSave?.id) store.deleteReceipt(removedReceiptId);
       recurringCreated = true;
-      if (date <= today) {
-        nextEntry.recurringId = recId;
-        finalizeSavedEntry();
-      }
     } else {
       finalizeSavedEntry();
+      if (entry?.recurringId && linkedRecurring && repeat !== 'none') {
+        const recurrenceChanged =
+          repeat !== linkedRecurring.frequency ||
+          repeatStep !== linkedRecurring.interval ||
+          (effectiveRepeatEnd ?? null) !== (linkedRecurring.endDate ?? null) ||
+          (validRepeatCount ?? undefined) !== linkedRecurring.occurrenceCount ||
+          repeatActive !== linkedRecurring.active;
+        if (recurrenceChanged) {
+          const updatedRec: Recurring = {
+            ...linkedRecurring,
+            frequency: repeat,
+            interval: repeatStep,
+            endDate: effectiveRepeatEnd,
+            active: repeatActive,
+          };
+          if (validRepeatCount !== null) updatedRec.occurrenceCount = validRepeatCount;
+          else delete updatedRec.occurrenceCount;
+          store.updateRecurringSeries(updatedRec, entry.id);
+        }
+      }
     }
 
     setSavedTick(true);
@@ -1419,13 +1458,13 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
               </div>
             </div>
 
-            {!entry && (
+            {(!entry || linkedRecurring) && (
               <div className="repeat-block">
                 <div className="section-mini-title">
                   <Icon name="repeat" size={15} /> {t('entrySheet.repeat')}
                 </div>
                 <div className="chip-row">
-                  {REPEAT_OPTIONS.map((option) => (
+                  {REPEAT_OPTIONS.filter((option) => !entry || option.value !== 'none').map((option) => (
                     <button
                       key={option.value}
                       type="button"
@@ -1451,6 +1490,17 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                       {intervalUnit}
                     </label>
                     <label className="inline-number">
+                      {t('entrySheet.repeatCountLabel')}
+                      <input
+                        type="number"
+                        min={1}
+                        max={999}
+                        value={repeatCount}
+                        onChange={(event) => setRepeatCount(event.target.value.replace(/[^0-9]/g, '').slice(0, 3))}
+                        aria-label={t('entrySheet.repeatCountAria')}
+                      />
+                    </label>
+                    <label className="inline-number">
                       {t('entrySheet.until')}
                       <input type="date" value={repeatEnd} onChange={(event) => setRepeatEnd(event.target.value)} aria-label={t('entrySheet.repeatEndAria')} />
                       {repeatEnd && (
@@ -1460,6 +1510,15 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                       )}
                     </label>
                   </div>
+                )}
+                {entry?.recurringId && linkedRecurring && (
+                  <label className="toggle-row">
+                    <span>
+                      <strong>{t('recurring.active')}</strong>
+                      <small>{t('recurring.activeHint')}</small>
+                    </span>
+                    <input type="checkbox" checked={repeatActive} onChange={(event) => setRepeatActive(event.target.checked)} />
+                  </label>
                 )}
               </div>
             )}
@@ -1492,7 +1551,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
               </div>
             )}
 
-            {entry?.recurringId && (
+            {entry?.recurringId && linkedRecurring && (
               <p className="hint-line">
                 <Icon name="repeat" size={14} /> {t('entrySheet.recurringHint')}
               </p>

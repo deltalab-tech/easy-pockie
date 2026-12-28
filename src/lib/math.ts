@@ -14,7 +14,6 @@ export interface AmountInputFormat {
   maxDecimals?: number;
   group?: string;
   decimal?: string;
-  padDecimals?: boolean;
 }
 
 function effectiveMaxDecimals(maxDecimals: number | undefined): number {
@@ -139,8 +138,6 @@ export function normalizeExpressionInput(raw: string): string {
 function buildAmountDisplay(raw: string, options: AmountInputFormat = {}): { display: string; positions: number[] } {
   const group = options.group ?? '';
   const decimal = options.decimal ?? '.';
-  const pad = options.padDecimals === true;
-  const maxDecimals = effectiveMaxDecimals(options.maxDecimals);
   let display = '';
   const positions: number[] = [0];
   let rawIndex = 0;
@@ -165,15 +162,11 @@ function buildAmountDisplay(raw: string, options: AmountInputFormat = {}): { dis
       display += decimal;
       rawIndex++;
       positions[rawIndex] = display.length;
-      const limited = pad ? fraction.slice(0, maxDecimals) : fraction;
-      for (let index = 0; index < limited.length; index++) {
-        display += limited[index];
+      for (let index = 0; index < fraction.length; index++) {
+        display += fraction[index];
         rawIndex++;
         positions[rawIndex] = display.length;
       }
-      if (pad && limited.length < maxDecimals) display += '0'.repeat(maxDecimals - limited.length);
-    } else if (pad && maxDecimals > 0 && integer !== '') {
-      display += decimal + '0'.repeat(maxDecimals);
     }
   }
   return { display, positions };

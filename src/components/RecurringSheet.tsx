@@ -3,7 +3,7 @@ import type { Recurring, RepeatFrequency } from '../types';
 import { useStore } from '../store';
 import { currencyInfo, roundAmount } from '../lib/currencies';
 import { convertCurrency } from '../lib/exchange';
-import { FREQUENCIES, frequencyLabel, recurringFrequencyLabel } from '../lib/recurring';
+import { FREQUENCIES, frequencyLabel, occurrenceEndFromCount, recurringFrequencyLabel } from '../lib/recurring';
 import { parseAmountInput } from '../lib/math';
 import { formatDateShort, todayISO } from '../lib/date';
 import { useT } from '../lib/i18n';
@@ -22,7 +22,7 @@ export function RecurringSheet({
   rec: Recurring | null;
   notify: (message: string) => void;
 }) {
-  const { saveRecurring, deleteRecurringWithScope, state } = useStore();
+  const { updateRecurringSeries, deleteRecurringWithScope, state } = useStore();
   const t = useT();
   const [description, setDescription] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -30,6 +30,7 @@ export function RecurringSheet({
   const [interval, setInterval] = useState(1);
   const [nextDate, setNextDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [countText, setCountText] = useState('');
   const [active, setActive] = useState(true);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -44,6 +45,7 @@ export function RecurringSheet({
     setInterval(rec.interval);
     setNextDate(rec.nextDate);
     setEndDate(rec.endDate ?? '');
+    setCountText(rec.occurrenceCount ? String(rec.occurrenceCount) : '');
     setActive(rec.active);
     setError('');
     setConfirmDelete(false);
@@ -74,18 +76,30 @@ export function RecurringSheet({
       return;
     }
     const rounded = roundAmount(amount, operationCurrency);
+    const step = Math.max(1, Math.min(999, Math.floor(interval) || 1));
+    const parsedCount = countText.trim() !== '' ? Math.floor(Number(countText)) : null;
+    const validCount = parsedCount !== null && Number.isFinite(parsedCount) && parsedCount >= 1 ? Math.min(999, parsedCount) : null;
+    const nextChanged = nextDate !== rec.nextDate;
+    const seriesStart = nextChanged ? nextDate : rec.startDate;
+    const countEnd =
+      validCount !== null ? occurrenceEndFromCount({ startDate: seriesStart, frequency, interval: step }, validCount) : null;
+    let effectiveEnd = endDate || null;
+    if (countEnd && (!effectiveEnd || countEnd < effectiveEnd)) effectiveEnd = countEnd;
     const updated: Recurring = {
       ...rec,
       description: description.trim(),
       amount: rec.opCurrency ? convertCurrency(rounded, operationCurrency, currency, state.settings.rates) : rounded,
       frequency,
-      interval: Math.max(1, Math.min(999, Math.floor(interval) || 1)),
+      interval: step,
+      startDate: seriesStart,
       nextDate,
-      endDate: endDate || null,
+      endDate: effectiveEnd,
       active,
     };
     if (rec.opCurrency) updated.opAmount = rounded;
-    saveRecurring(updated);
+    if (validCount !== null) updated.occurrenceCount = validCount;
+    else delete updated.occurrenceCount;
+    updateRecurringSeries(updated);
     notify(t('recurring.updated'));
     onClose();
   };
@@ -108,6 +122,7 @@ export function RecurringSheet({
         <div className="form-stack">
           <p className="hint-banner">
             <Icon name="repeat" size={16} /> {recurringFrequencyLabel({ frequency, interval })} · {account?.name ?? t('planning.accountFallback')} · {currencyInfo(operationCurrency).code}
+            {countText.trim() !== '' && Number(countText) >= 1 ? ` · ${t('recurring.timesCount', { count: Number(countText) })}` : ''}
           </p>
           <label className="labeled-input">
             <span>{t('recurring.description')}</span>
@@ -160,6 +175,17 @@ export function RecurringSheet({
               {t('recurring.removeEnd')}
             </button>
           )}
+          <label className="labeled-input">
+            <span>{t('recurring.occurrenceCount')}</span>
+            <input
+              className="text-input"
+              type="number"
+              min={1}
+              max={999}
+              value={countText}
+              onChange={(event) => setCountText(event.target.value.replace(/[^0-9]/g, '').slice(0, 3))}
+            />
+          </label>
           <label className="toggle-row">
             <span>
               <strong>{t('recurring.active')}</strong>

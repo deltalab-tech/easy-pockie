@@ -107,6 +107,7 @@ export interface Recurring {
   tags: string[];
   frequency: RepeatFrequency;
   interval: number;
+  occurrenceCount?: number;
   startDate: string;
   endDate?: string | null;
   nextDate: string;

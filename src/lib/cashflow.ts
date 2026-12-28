@@ -188,6 +188,11 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
     if (isFuture && entry.date <= upcomingEnd) upcoming.push(entryItem(entry, roundAmount(value, mainCurrency)));
   }
 
+  const materializedRecurring = new Set(
+    state.entries
+      .filter((entry) => entry.recurringId)
+      .map((entry) => `${entry.recurringId}|${entry.date}`),
+  );
   let upcomingRecurring = 0;
   for (const rec of state.recurring) {
     if (!rec.active || rec.type === 'transfer' || !activeIds.has(rec.accountId)) continue;
@@ -196,6 +201,7 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
     const occurrences = recurringItems(rec, today, scanEnd, roundAmount(value, mainCurrency), 2000);
     for (const { date, item } of occurrences) {
       if (!inDateRange(date)) continue;
+      if (materializedRecurring.has(`${rec.id}|${date}`)) continue;
       const month = date.slice(0, 7);
       if (month >= firstMonth && month <= lastMonth) {
         const ledger = ledgerFor(ledgers, month);

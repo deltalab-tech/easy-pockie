@@ -4,6 +4,7 @@ export type IconName =
   | 'home'
   | 'list'
   | 'chart'
+  | 'lineChart'
   | 'target'
   | 'grid'
   | 'plus'
@@ -49,6 +50,7 @@ const PATHS: Record<IconName, string> = {
   home: 'M3 10.5 12 3l9 7.5M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5',
   list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  lineChart: 'M4 4v16h16M7 15l4-4 3 2.5L19 8',
   target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 3.5h.01',
   grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   plus: 'M12 5v14M5 12h14',

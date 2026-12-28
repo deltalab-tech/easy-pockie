@@ -64,6 +64,80 @@ export function recurringFrequencyLabel(rec: Pick<Recurring, 'frequency' | 'inte
   return tr(EVERY_KEYS[rec.frequency], { n: step });
 }
 
+export const RECURRING_HORIZON_MONTHS = 12;
+export const RECURRING_MATERIALIZE_LIMIT = 60;
+
+export function occurrenceEndFromCount(
+  schedule: { startDate: string; frequency: RepeatFrequency; interval: number },
+  count: number,
+): string {
+  const anchor = anchorDayOf(schedule.startDate);
+  const total = Math.max(1, Math.floor(count) || 1);
+  let cursor = schedule.startDate;
+  for (let index = 1; index < total; index++) {
+    cursor = advanceOccurrence(cursor, schedule.frequency, schedule.interval, anchor);
+  }
+  return cursor;
+}
+
+export function nextOccurrenceAfter(
+  rec: Pick<Recurring, 'startDate' | 'frequency' | 'interval'>,
+  dateISO: string,
+): string {
+  const anchor = anchorDayOf(rec.startDate);
+  let cursor = rec.startDate;
+  let guard = 0;
+  while (cursor <= dateISO && guard < 5000) {
+    cursor = advanceOccurrence(cursor, rec.frequency, rec.interval, anchor);
+    guard++;
+  }
+  return cursor;
+}
+
+export function recurringMaterializationWindow(rec: Pick<Recurring, 'startDate'>, todayISOValue: string): string {
+  const base = rec.startDate > todayISOValue ? rec.startDate : todayISOValue;
+  return addMonthsClamped(base, RECURRING_HORIZON_MONTHS, anchorDayOf(base));
+}
+
+export function recurringOccurrenceDates(
+  rec: Pick<Recurring, 'startDate' | 'frequency' | 'interval' | 'endDate'>,
+  fromExclusiveISO: string,
+  toISO: string,
+  limit: number = RECURRING_MATERIALIZE_LIMIT,
+): string[] {
+  const anchor = anchorDayOf(rec.startDate);
+  let cursor = rec.startDate;
+  let guard = 0;
+  while (cursor <= fromExclusiveISO && guard < 5000) {
+    cursor = advanceOccurrence(cursor, rec.frequency, rec.interval, anchor);
+    guard++;
+  }
+  const dates: string[] = [];
+  while (cursor <= toISO && dates.length < limit && guard < 10000) {
+    if (rec.endDate && cursor > rec.endDate) break;
+    dates.push(cursor);
+    cursor = advanceOccurrence(cursor, rec.frequency, rec.interval, anchor);
+    guard++;
+  }
+  return dates;
+}
+
+export function recurringEntriesForRange(
+  rec: Recurring,
+  state: AppState,
+  fromExclusiveISO: string,
+  todayISOValue: string,
+  now: number,
+): Entry[] {
+  const windowEnd = recurringMaterializationWindow(rec, todayISOValue);
+  const dates = recurringOccurrenceDates(rec, fromExclusiveISO, windowEnd);
+  return dates.map((date) => {
+    const entry = createEntryFromRecurring(rec, date, state, now);
+    entry.status = date > todayISOValue ? 'pending' : 'confirmed';
+    return entry;
+  });
+}
+
 export function createEntryFromRecurring(rec: Recurring, date: string, state: AppState, now: number): Entry {
   const { rates, ratesSource } = state.settings;
   const fromAccount = state.accounts.find((account) => account.id === rec.accountId);
@@ -148,14 +222,25 @@ export function createEntryFromRecurring(rec: Recurring, date: string, state: Ap
 export function applyDueRecurring(state: AppState, todayISO: string, now: number = Date.now()): { state: AppState; created: number } {
   if (state.recurring.length === 0) return { state, created: 0 };
   const newEntries: Entry[] = [];
+  const existingKeys = new Set(
+    state.entries
+      .filter((entry) => entry.recurringId)
+      .map((entry) => `${entry.recurringId}|${entry.date}`),
+  );
   let changed = false;
   const recurring: Recurring[] = state.recurring.map((rec) => {
     if (!rec.active) return rec;
     const result = dueDatesFor(rec, todayISO);
-    if (result.dates.length === 0 && result.nextDate === rec.nextDate && !result.finished) return rec;
+    const finished = result.finished && (!rec.endDate || rec.endDate <= todayISO);
+    if (result.dates.length === 0 && result.nextDate === rec.nextDate && !finished) return rec;
     changed = true;
-    for (const date of result.dates) newEntries.push(createEntryFromRecurring(rec, date, state, now));
-    return { ...rec, nextDate: result.nextDate, active: result.finished ? false : rec.active };
+    for (const date of result.dates) {
+      const key = `${rec.id}|${date}`;
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+      newEntries.push(createEntryFromRecurring(rec, date, state, now));
+    }
+    return { ...rec, nextDate: result.nextDate, active: finished ? false : rec.active };
   });
   if (!changed) return { state, created: 0 };
   return {

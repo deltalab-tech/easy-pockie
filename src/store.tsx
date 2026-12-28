@@ -2,7 +2,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { Account, AppState, Budget, Category, Entry, EntryStatus, ImportRecord, Receipt, Recurring, Tag, ThemeMode } from './types';
 import { createInitialState, defaultAccounts, localizeState, sampleState } from './data/defaults';
 import { defaultRatesFor, CURRENCIES, roundAmount, setBitcoinInSats } from './lib/currencies';
-import { advanceOccurrence, anchorDayOf, applyDueRecurring, createEntryFromRecurring } from './lib/recurring';
+import {
+  advanceOccurrence,
+  anchorDayOf,
+  applyDueRecurring,
+  createEntryFromRecurring,
+  nextOccurrenceAfter,
+  recurringEntriesForRange,
+  recurringMaterializationWindow,
+  recurringOccurrenceDates,
+} from './lib/recurring';
 import { applyDueCardInvoices } from './lib/creditCard';
 import { todayISO } from './lib/date';
 import { uid } from './lib/stats';
@@ -120,6 +129,8 @@ export interface StoreValue {
   saveBudget: (budget: Budget) => void;
   deleteBudget: (id: string) => void;
   saveRecurring: (rec: Recurring) => void;
+  createRecurringSeries: (rec: Recurring, firstEntry: Entry) => void;
+  updateRecurringSeries: (rec: Recurring, keepEntryId?: string) => void;
   deleteRecurring: (id: string) => void;
   deleteRecurringWithScope: (id: string, includeFutureEntries: boolean) => void;
   setRecurringActive: (id: string, active: boolean) => void;
@@ -215,6 +226,83 @@ function applyAutomations(state: AppState, today: string, now: number = Date.now
   const recurring = applyDueRecurring(state, today, now);
   const invoices = applyDueCardInvoices(recurring.state, today, now);
   return { state: invoices.state, created: recurring.created + invoices.created };
+}
+
+function pruneRemovedReceipts(prev: AppState, remainingEntries: Entry[], removedEntries: Entry[]): AppState['receipts'] {
+  const removedReceiptIds = new Set(
+    removedEntries.map((entry) => entry.receiptId).filter((receiptId): receiptId is string => Boolean(receiptId)),
+  );
+  if (removedReceiptIds.size === 0) return prev.receipts;
+  const stillUsed = new Set(
+    remainingEntries.map((entry) => entry.receiptId).filter((receiptId): receiptId is string => Boolean(receiptId)),
+  );
+  return prev.receipts.filter((receipt) => !removedReceiptIds.has(receipt.id) || stillUsed.has(receipt.id));
+}
+
+function createRecurringSeriesState(prev: AppState, rec: Recurring, firstEntry: Entry, today: string, now: number): AppState {
+  const futureEntries = recurringEntriesForRange(rec, prev, firstEntry.date, today, now).map((entry) => {
+    if (firstEntry.location && !entry.location) return { ...entry, location: firstEntry.location };
+    return entry;
+  });
+  const first: Entry = { ...firstEntry, recurringId: rec.id };
+  if (first.date > today) first.status = 'pending';
+  const nextDate = first.date > today ? first.date : nextOccurrenceAfter(rec, first.date);
+  const storedRec: Recurring = { ...rec, nextDate };
+  return {
+    ...prev,
+    recurring: [...prev.recurring, storedRec],
+    entries: [...prev.entries, first, ...futureEntries],
+  };
+}
+
+function rescheduleRecurringState(
+  prev: AppState,
+  rec: Recurring,
+  today: string,
+  now: number,
+  keepEntryId?: string,
+): AppState {
+  const existing = prev.recurring.find((item) => item.id === rec.id);
+  if (!existing) return prev;
+  const keepEntry = keepEntryId
+    ? prev.entries.find((entry) => entry.id === keepEntryId && entry.recurringId === rec.id)
+    : undefined;
+  const scheduledDates =
+    keepEntry && keepEntry.date > today && rec.active
+      ? new Set(recurringOccurrenceDates(rec, today, recurringMaterializationWindow(rec, today)))
+      : new Set<string>();
+  const keepId = keepEntry && (keepEntry.date <= today || scheduledDates.has(keepEntry.date)) ? keepEntry.id : null;
+  const removedFuture = prev.entries.filter(
+    (entry) => entry.recurringId === rec.id && entry.date > today && entry.id !== keepId,
+  );
+  const removeIds = new Set(removedFuture.map((entry) => entry.id));
+  const remainingEntries = prev.entries.filter((entry) => !removeIds.has(entry.id));
+  const base: AppState = {
+    ...prev,
+    entries: remainingEntries,
+    receipts: pruneRemovedReceipts(prev, remainingEntries, removedFuture),
+  };
+  const existingFutureDates = new Set(
+    remainingEntries
+      .filter((entry) => entry.recurringId === rec.id && entry.date > today)
+      .map((entry) => entry.date),
+  );
+  const generatedFuture = rec.active
+    ? recurringEntriesForRange(rec, base, today, today, now).filter((entry) => !existingFutureDates.has(entry.date))
+    : [];
+  const futureDates = [
+    ...existingFutureDates,
+    ...generatedFuture.map((entry) => entry.date),
+  ].sort();
+  const nextDate = rec.active
+    ? (futureDates[0] ?? nextOccurrenceAfter(rec, today))
+    : nextOccurrenceAfter(rec, today);
+  const storedRec: Recurring = { ...rec, nextDate };
+  return {
+    ...base,
+    recurring: prev.recurring.map((item) => (item.id === rec.id ? storedRec : item)),
+    entries: [...base.entries, ...generatedFuture],
+  };
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -593,7 +681,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const profile = profilesRef.current.find((item) => item.id === id);
     if (!profile) return 0;
     const result = applyAutomations(profile.state, todayISO());
-    if (result.created > 0) {
+    if (result.state !== profile.state) {
       setProfiles((prev) => prev.map((item) => (item.id === id ? { ...item, state: result.state } : item)));
     }
     return result.created;
@@ -1200,6 +1288,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return { ...prev, recurring };
         });
       },
+      createRecurringSeries: (rec, firstEntry) => {
+        setState((prev) => createRecurringSeriesState(prev, rec, firstEntry, todayISO(), Date.now()));
+      },
+      updateRecurringSeries: (rec, keepEntryId) => {
+        setState((prev) => rescheduleRecurringState(prev, rec, todayISO(), Date.now(), keepEntryId));
+      },
       deleteRecurring: (id) => {
         setState((prev) => ({ ...prev, recurring: prev.recurring.filter((rec) => rec.id !== id) }));
       },
@@ -1229,26 +1323,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       setRecurringActive: (id, active) => {
-        setState((prev) => ({ ...prev, recurring: prev.recurring.map((rec) => (rec.id === id ? { ...rec, active } : rec)) }));
+        setState((prev) => {
+          const rec = prev.recurring.find((item) => item.id === id);
+          if (!rec) return prev;
+          return rescheduleRecurringState(prev, { ...rec, active }, todayISO(), Date.now());
+        });
       },
       runRecurringNow: (id) => {
         setState((prev) => {
           const rec = prev.recurring.find((item) => item.id === id);
           if (!rec || !rec.active) return prev;
           const today = todayISO();
+          const now = Date.now();
           if (rec.nextDate <= today) {
             const due = applyAutomations(prev, today);
-            return due.created > 0 ? due.state : prev;
+            return due.state !== prev ? due.state : prev;
           }
-          if (rec.endDate && rec.nextDate > rec.endDate) return prev;
-          const entry = createEntryFromRecurring(rec, today, prev, Date.now());
-          const nextDate = advanceRecurring(rec, rec.nextDate);
-          const finished = Boolean(rec.endDate && nextDate > rec.endDate);
-          return {
-            ...prev,
-            entries: [...prev.entries, entry],
-            recurring: prev.recurring.map((item) => (item.id === id ? { ...item, nextDate, active: finished ? false : item.active } : item)),
-          };
+          const futurePending = prev.entries
+            .filter(
+              (entry) =>
+                entry.recurringId === id &&
+                entry.date > today &&
+                (entry.status === 'pending' || !entry.status),
+            )
+            .sort((a, b) => a.date.localeCompare(b.date));
+          if (futurePending.length > 0) {
+            const target = futurePending[0];
+            const nextDate = rec.nextDate === target.date ? advanceRecurring(rec, rec.nextDate) : rec.nextDate;
+            return {
+              ...prev,
+              entries: prev.entries.map((entry) =>
+                entry.id === target.id ? { ...entry, date: today, status: 'confirmed', updatedAt: now } : entry,
+              ),
+              recurring: prev.recurring.map((item) => (item.id === id ? { ...item, nextDate } : item)),
+            };
+          }
+          const entry = createEntryFromRecurring(rec, today, prev, now);
+          entry.status = 'confirmed';
+          return { ...prev, entries: [...prev.entries, entry] };
         });
       },
       saveReceipt: (receipt) => {

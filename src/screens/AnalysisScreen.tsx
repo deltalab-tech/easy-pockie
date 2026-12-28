@@ -51,7 +51,7 @@ export function AnalysisScreen({
             className={section === 'cashflow' ? 'active' : ''}
             onClick={() => onChangeSection('cashflow')}
           >
-            <Icon name="list" size={18} /> {t('cashflow.title')}
+            <Icon name="lineChart" size={18} /> {t('cashflow.title')}
           </button>
         </div>
       </div>

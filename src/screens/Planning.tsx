@@ -252,6 +252,7 @@ export function Planning({
                           <small>
                             {account?.name ?? t('planning.accountFallback')}
                             {toAccount ? ` → ${toAccount.name}` : ''} · {recurringFrequencyLabel(rec)}
+                            {rec.occurrenceCount ? ` · ${t('recurring.timesCount', { count: rec.occurrenceCount })}` : ''}
                           </small>
                           <small className="recurring-next">
                             {rec.active ? t('planning.nextDate', { date: formatDateShort(rec.nextDate) }) : t('planning.paused')}
