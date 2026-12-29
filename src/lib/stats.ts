@@ -61,14 +61,14 @@ export function transferConversion(amount: number, fromCurrency: string, toCurre
   return roundAmount((amount * fromRate) / toRate, toCurrency);
 }
 
-function csvField(value: string): string {
+export function csvField(value: string): string {
   const needsQuotes = /[";\n\r]/.test(value);
   const escaped = value.replace(/"/g, '""');
   return needsQuotes ? `"${escaped}"` : escaped;
 }
 
 /** Decimals follow the language, as spreadsheets expect; dates are always ISO (YYYY-MM-DD), which is never ambiguous. */
-function csvNumber(value: number, lang: Language, decimals = 2): string {
+export function csvNumber(value: number, lang: Language, decimals = 2): string {
   return value.toFixed(decimals).replace('.', lang === 'en' ? '.' : ',');
 }
 

@@ -509,6 +509,7 @@ export const es: Record<MessageKey, string> = {
   'more.exportJson': 'Exportar datos y ajustes (JSON)',
   'more.importJson': 'Importar datos y ajustes (JSON)',
   'more.exportCsv': 'Exportar movimientos (CSV)',
+  'more.exportInvestmentsCsv': 'Exportar inversiones (CSV)',
   'more.loadSample': 'Cargar datos de ejemplo',
   'more.dataHint': 'Alternativa para quienes no usan Google Drive: el archivo JSON guarda los datos y ajustes del usuario actual (movimientos, cuentas, presupuestos, recurrencias, recibos y extractos; tema, monedas, perfil e IA), sin incluir otros usuarios ni PIN/biometría. Al importar, se reemplazan los datos y ajustes actuales de este usuario.',
   'more.includeAiKeys': 'Incluir claves de API en exportaciones y sincronización',
@@ -1186,4 +1187,9 @@ export const es: Record<MessageKey, string> = {
   'invest.rolled': 'Posición renovada',
   'invest.rolledFrom': 'Renovado desde {name}',
   'invest.rolledTo': 'Renovado a {name}',
+  'invest.csvCash': 'Movimiento en la cuenta',
+  'invest.csvCashCurrency': 'Moneda de la cuenta',
+  'invest.csvGrossReturn': 'Rentabilidad bruta (%)',
+  'invest.csvNetReturn': 'Rentabilidad neta (%)',
+  'invest.csvNotes': 'Notas',
 };

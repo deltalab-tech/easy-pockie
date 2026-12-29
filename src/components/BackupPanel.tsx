@@ -4,6 +4,7 @@ import { backupFileName, serializeBackup } from '../lib/backup';
 import { todayISO } from '../lib/date';
 import { downloadText } from '../lib/download';
 import { getLocale, useT } from '../lib/i18n';
+import { investmentsToCsv } from '../lib/investmentsCsv';
 import { entriesToCsv } from '../lib/stats';
 import { BackupPasswordSettings } from './BackupPassword';
 import { Icon } from './Icons';
@@ -31,6 +32,11 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
 
   const handleExportCsv = () => {
     downloadText(`easy-pockie-entries-${todayISO()}.csv`, entriesToCsv(state), 'text/csv;charset=utf-8');
+    notify(t('notify.csvExported'));
+  };
+
+  const handleExportInvestments = () => {
+    downloadText(`easy-pockie-investments-${todayISO()}.csv`, investmentsToCsv(state), 'text/csv;charset=utf-8');
     notify(t('notify.csvExported'));
   };
 
@@ -90,6 +96,9 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
           </button>
           <button type="button" className="btn btn-ghost" onClick={handleExportCsv}>
             <Icon name="download" size={18} /> {t('more.exportCsv')}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={handleExportInvestments} disabled={state.assets.length === 0}>
+            <Icon name="download" size={18} /> {t('more.exportInvestmentsCsv')}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset('sample')}>
             <Icon name="sparkles" size={18} /> {t('more.loadSample')}

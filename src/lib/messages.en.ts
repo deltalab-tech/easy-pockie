@@ -507,6 +507,7 @@ export const en = {
   'more.exportJson': 'Export data and settings (JSON)',
   'more.importJson': 'Import data and settings (JSON)',
   'more.exportCsv': 'Export entries (CSV)',
+  'more.exportInvestmentsCsv': 'Export investments (CSV)',
   'more.loadSample': 'Load sample data',
   'more.dataHint': 'An alternative for those who do not use Google Drive: the JSON file stores the current user’s data and settings (entries, accounts, budgets, recurring items, receipts and statements; theme, currencies, profile and AI), without other users or PIN/biometrics. Importing replaces this user’s current data and settings.',
   'more.includeAiKeys': 'Include API keys in exports and sync',
@@ -1184,6 +1185,11 @@ export const en = {
   'invest.rolled': 'Position rolled',
   'invest.rolledFrom': 'Rolled from {name}',
   'invest.rolledTo': 'Rolled to {name}',
+  'invest.csvCash': 'Account movement',
+  'invest.csvCashCurrency': 'Account currency',
+  'invest.csvGrossReturn': 'Gross return (%)',
+  'invest.csvNetReturn': 'Net return (%)',
+  'invest.csvNotes': 'Notes',
 } as const;
 
 export type MessageKey = keyof typeof en;
