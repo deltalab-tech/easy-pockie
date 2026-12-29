@@ -63,7 +63,7 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
     currency: 'BRL',
     accountId: 'acc1',
     date: '2026-03-10',
-    description: 'Teste',
+    description: 'Test',
     tags: [],
     rate: 1,
     createdAt: 1,
@@ -75,16 +75,16 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
 function makeState(overrides: Partial<AppState> = {}): AppState {
   const base = createInitialState('BRL');
   const accounts: Account[] = [
-    { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
-    { id: 'acc2', name: 'Dólar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: '🏦' },
+    { id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
+    { id: 'acc2', name: 'Dollar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: '🏦' },
   ];
   return {
     ...base,
     settings: makeSettings(),
     accounts,
     categories: [
-      { id: 'cat-food', name: 'Alimentação', type: 'expense', color: '#000', icon: '🍽️' },
-      { id: 'cat-salary', name: 'Salário', type: 'income', color: '#000', icon: '💰' },
+      { id: 'cat-food', name: 'Food', type: 'expense', color: '#000', icon: '🍽️' },
+      { id: 'cat-salary', name: 'Salary', type: 'income', color: '#000', icon: '💰' },
     ],
     tags: [],
     entries: [],
@@ -128,7 +128,7 @@ describe('entry status', () => {
 
 describe('status effects on balances, budgets and analysis', () => {
   const accounts: Account[] = [
-    { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
+    { id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
   ];
   const entries: Entry[] = [
     makeEntry({ id: 'income', type: 'income', amount: 1000, categoryId: 'cat-salary', date: '2026-03-01', status: 'confirmed' }),
@@ -177,7 +177,7 @@ describe('status effects on balances, budgets and analysis', () => {
 describe('status effects on cash flow projection', () => {
   const today = '2026-03-15';
   const state = makeState({
-    accounts: [{ id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '💵' }],
+    accounts: [{ id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '💵' }],
     settings: makeSettings({ mainCurrency: 'BRL', rates: { BRL: 1 } }),
     entries: [
       makeEntry({ id: 'old-pending', type: 'expense', amount: 999, accountId: 'acc1', date: '2026-01-10', status: 'pending' }),

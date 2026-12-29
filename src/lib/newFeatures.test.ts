@@ -17,7 +17,7 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
     currency: 'BRL',
     accountId: 'card',
     date: '2026-03-10',
-    description: 'Compra',
+    description: 'Purchase',
     tags: [],
     rate: 1,
     status: 'confirmed',
@@ -30,10 +30,10 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
 function makeState(overrides: Partial<AppState> = {}): AppState {
   const base = createInitialState('BRL');
   const accounts: Account[] = [
-    { id: 'bank', name: 'Banco', type: 'checking', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '🏦' },
+    { id: 'bank', name: 'Bank', type: 'checking', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '🏦' },
     {
       id: 'card',
-      name: 'Cartão',
+      name: 'Card',
       type: 'credit',
       currency: 'BRL',
       initialBalance: 0,

@@ -300,15 +300,15 @@ describe('receipt AI draft fields', () => {
   it('parses location and installments without account or category', () => {
     const draft = parseReceiptDraft(
       JSON.stringify({
-        merchant: 'Loja',
+        merchant: 'Store',
         total: 90,
-        location: 'Rua Central, 10',
+        location: '10 Main Street',
         installments: '3',
         items: [{ description: 'Item', total: 30 }],
       }),
       'BRL',
     );
-    expect(draft).toMatchObject({ merchant: 'Loja', total: 90, location: 'Rua Central, 10', installments: 3 });
+    expect(draft).toMatchObject({ merchant: 'Store', total: 90, location: '10 Main Street', installments: 3 });
     expect(draft && 'account' in draft).toBe(false);
     expect(draft && 'category' in draft).toBe(false);
     setLanguage('en');

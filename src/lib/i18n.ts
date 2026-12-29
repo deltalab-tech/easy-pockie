@@ -1,7 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { DATA_MESSAGES, type DataMessageKey } from './messages.data';
-import { en } from './messages.en';
-import type { MessageKey as PackKey } from './messages.pt';
+import { en, type MessageKey as PackKey } from './messages.en';
 
 export type MessageKey = PackKey | DataMessageKey;
 type Pack = Record<PackKey, string>;

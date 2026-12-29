@@ -1,14 +1,14 @@
 import { Component, type ReactNode } from 'react';
 import { downloadText } from '../lib/download';
 import { tr } from '../lib/i18n';
-import { USER_STATE_PREFIX } from '../lib/profiles';
+import { legacyKey, USER_STATE_PREFIX } from '../lib/profiles';
 
 /** Everything saved for the users on this device, without API keys or PIN data. */
 function rescueCopy(): string {
   const copy: Record<string, unknown> = {};
   for (let index = 0; index < localStorage.length; index++) {
     const key = localStorage.key(index);
-    if (!key?.startsWith(USER_STATE_PREFIX)) continue;
+    if (!key?.startsWith(USER_STATE_PREFIX) && !key?.startsWith(legacyKey(USER_STATE_PREFIX))) continue;
     try {
       copy[key] = JSON.parse(localStorage.getItem(key) ?? 'null', (name, value: unknown) =>
         /^(backupKey|aiOwnApiKey|aiGeminiApiKey|appLockPinHash|appLockPinSalt|appLockCredentialId)$/.test(name) ? '' : value,

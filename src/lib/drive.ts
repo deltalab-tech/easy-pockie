@@ -1,4 +1,6 @@
 import { BACKUP_FILE_PREFIX, backupFileName } from './backup';
+import { LEGACY_DRIVE_BACKUP_NAME } from './legacyNames';
+import { DRIVE_SESSION_PREFIX } from './profiles';
 
 export type DriveErrorCode = 'auth' | 'denied' | 'cancelled' | 'script' | 'network' | 'api' | 'conflict';
 
@@ -35,7 +37,6 @@ export interface DriveTokenOptions {
   timeoutMs?: number;
 }
 
-export const DRIVE_SESSION_PREFIX = 'financas.easy-pockie.drive.';
 
 export function driveSessionKey(userId: string): string {
   return `${DRIVE_SESSION_PREFIX}${userId}`;
@@ -82,7 +83,6 @@ const DRIVE_SCOPE = 'openid email https://www.googleapis.com/auth/drive.appdata'
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 /** Name used by older versions; still found, and renamed on the next upload. */
-export const LEGACY_DRIVE_BACKUP_NAME = 'financas-backup.json';
 
 interface GoogleTokenResponse {
   access_token?: string;

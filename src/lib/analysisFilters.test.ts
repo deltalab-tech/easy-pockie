@@ -38,9 +38,9 @@ describe('search terms', () => {
   });
 
   it('requires every term, each in any field, ignoring case and accents', () => {
-    const fields = ['Almoço', 'Food', 'Wallet'];
+    const fields = ['Crème brûlée', 'Food', 'Wallet'];
     expect(matchesSearch(fields, [])).toBe(true);
-    expect(matchesSearch(fields, ['food', 'WALLET', 'almoco'])).toBe(true);
+    expect(matchesSearch(fields, ['food', 'WALLET', 'creme brulee'])).toBe(true);
     expect(matchesSearch(fields, ['food', 'bank'])).toBe(false);
     expect(matchesSearch(fields, ['food wallet'])).toBe(false);
   });

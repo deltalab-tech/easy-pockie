@@ -28,6 +28,7 @@ export const DATA_MESSAGES = {
   'sample.onlineCourse': { de: 'Online-Kurs', en: 'Online course', es: 'Curso en línea', fr: 'Formation en ligne', it: 'Corso online', pt: 'Curso online' },
   'sample.leisure': { de: 'Freizeit', en: 'Leisure', es: 'Ocio', fr: 'Loisirs', it: 'Svago', pt: 'Lazer' },
   'credit.invoiceTransferDescription': { de: 'Kartenrechnungszahlung {account} (Abrechnung {date})', en: 'Card bill payment {account} (closing {date})', es: 'Pago de la factura de la tarjeta {account} (cierre {date})', fr: 'Paiement de la facture de carte {account} (clôture {date})', it: 'Pagamento estratto conto carta {account} (chiusura {date})', pt: 'Pagamento da fatura do cartão {account} (fechamento {date})' },
+  'imports.noDescription': { de: 'Eintrag', en: 'Entry', es: 'Movimiento', fr: 'Opération', it: 'Movimento', pt: 'Lançamento' },
   'users.unnamed': { de: 'Nutzer', en: 'User', es: 'Usuario', fr: 'Utilisateur', it: 'Utente', pt: 'Usuário' },
 } as const;
 

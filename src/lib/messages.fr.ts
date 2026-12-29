@@ -1,4 +1,4 @@
-import type { MessageKey } from './messages.pt';
+import type { MessageKey } from './messages.en';
 
 export const fr: Record<MessageKey, string> = {
   'app.title': 'Easy Pockie — finances personnelles',

@@ -129,7 +129,7 @@ Responses are suggestions only: nothing is changed automatically, so review them
 
 ## Google Drive sync
 
-Sync is **optional** and uses Google sign-in (Google Identity Services) and the Google Drive REST API. The backup is stored in `appDataFolder`, a private app folder that does not appear in the user's regular Drive, as a single file named `easy-pockie-backup-YYYY-MM-DD-HH-MM-SS.json` after the time of the last upload. A `financas-backup.json` from an older version is found and renamed on the next upload.
+Sync is **optional** and uses Google sign-in (Google Identity Services) and the Google Drive REST API. The backup is stored in `appDataFolder`, a private app folder that does not appear in the user's regular Drive, as a single file named `easy-pockie-backup-YYYY-MM-DD-HH-MM-SS.json` after the time of the last upload. A backup made by an older version under its former file name is found and renamed on the next upload.
 
 ### One-time setup
 
@@ -219,7 +219,7 @@ To install as an app: on Android/Chrome use **Install app** or **Add to Home scr
 
 ## Privacy and local storage
 
-- Data stays only in this browser's `localStorage`: the user list and active session live in `financas.easy-pockie.users.v1`, each user lives in `financas.easy-pockie.user.<id>`, and each user's saved Google Drive session lives in `financas.easy-pockie.drive.<id>`. A legacy single-user key `financas.easy-pockie.v1` is migrated automatically to the first user on first launch. Clearing site data erases everything.
+- Data stays only in this browser's `localStorage`: the user list and active session live in `easy-pockie.users.v1`, each user lives in `easy-pockie.user.<id>`, and each user's saved Google Drive session lives in `easy-pockie.drive.<id>`. Data saved by older versions under other key names (see `src/lib/legacyNames.ts`) is migrated automatically on launch. Clearing site data erases everything.
 - If `localStorage` is full, the user's data is kept in the browser's larger IndexedDB storage instead. If neither can be written, a notice offers a backup export.
 - Changes made in one tab appear in the other open tabs of the same browser.
 - A profile whose saved data cannot be read is kept, with a notice to download a copy or remove it.

@@ -69,7 +69,7 @@ describe('user profiles storage', () => {
 
   it('ignores a legacy state that never finished onboarding', () => {
     const storage = new MemoryStorage();
-    const legacy = onboardedState('Rascunho');
+    const legacy = onboardedState('Draft');
     legacy.settings.onboarded = false;
     storage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(legacy));
 
@@ -99,7 +99,7 @@ describe('user profiles storage', () => {
 
   it('treats an existing index as authoritative and never resurrects the legacy key', () => {
     const storage = new MemoryStorage();
-    storage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(onboardedState('Antigo')));
+    storage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(onboardedState('Old')));
     saveProfilesIndex(storage, { version: PROFILES_INDEX_VERSION, activeUserId: null, order: [] });
 
     const loaded = loadProfiles(storage);

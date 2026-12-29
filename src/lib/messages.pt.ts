@@ -1,4 +1,6 @@
-export const pt = {
+import type { MessageKey } from './messages.en';
+
+export const pt: Record<MessageKey, string> = {
   'app.title': 'Easy Pockie — controle financeiro pessoal',
   'app.loading': 'Carregando o Easy Pockie…',
   'app.newEntry': 'Novo lançamento',
@@ -994,6 +996,4 @@ export const pt = {
   'recurring.pausePlural': '{count} lançamentos futuros ainda não confirmados serão excluídos, a partir de {date}.',
   'recurring.pauseNote': 'Os de hoje e os anteriores são mantidos. Ao reativar, os futuros são recriados, sem as edições feitas neles.',
   'recurring.pauseConfirm': 'Pausar e excluir',
-} as const;
-
-export type MessageKey = keyof typeof pt;
+};

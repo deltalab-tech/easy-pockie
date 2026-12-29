@@ -59,7 +59,7 @@ function makeEntry(overrides: Partial<Entry> = {}): Entry {
     currency: 'BRL',
     accountId: 'acc1',
     date: '2026-03-10',
-    description: 'Teste',
+    description: 'Test',
     tags: [],
     rate: 1,
     createdAt: 1,
@@ -73,8 +73,8 @@ function makeState(overrides: Partial<AppState> = {}): AppState {
   return {
     ...base,
     accounts: [
-      { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
-      { id: 'acc2', name: 'Dólar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: '🏦' },
+      { id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
+      { id: 'acc2', name: 'Dollar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: '🏦' },
     ],
     ...overrides,
   };
@@ -240,7 +240,7 @@ describe('recurring', () => {
     currency: 'BRL',
     accountId: 'acc1',
     categoryId: 'c-housing',
-    description: 'Aluguel',
+    description: 'Rent',
     tags: [],
     frequency: 'monthly',
     interval: 1,
@@ -328,8 +328,8 @@ describe('cash flow projection', () => {
   const today = '2026-03-15';
   const state = makeState({
     accounts: [
-      { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '💵' },
-      { id: 'acc-old', name: 'Antiga', type: 'checking', currency: 'BRL', initialBalance: 500, color: '#000', icon: '🏦', archived: true },
+      { id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '💵' },
+      { id: 'acc-old', name: 'Old', type: 'checking', currency: 'BRL', initialBalance: 500, color: '#000', icon: '🏦', archived: true },
     ],
     settings: makeSettings({ mainCurrency: 'BRL', rates: { BRL: 1, USD: 5 } }),
     entries: [
@@ -347,7 +347,7 @@ describe('cash flow projection', () => {
         amount: 50,
         currency: 'BRL',
         accountId: 'acc1',
-        description: 'Assinatura',
+        description: 'Subscription',
         tags: [],
         frequency: 'monthly',
         interval: 1,
@@ -363,7 +363,7 @@ describe('cash flow projection', () => {
         amount: 70,
         currency: 'BRL',
         accountId: 'acc1',
-        description: 'Pausada',
+        description: 'Paused',
         tags: [],
         frequency: 'monthly',
         interval: 1,
@@ -417,8 +417,8 @@ describe('cash flow projection', () => {
 
 describe('stats and account balances', () => {
   const accounts: Account[] = [
-    { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
-    { id: 'acc2', name: 'Dólar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: '🏦' },
+    { id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
+    { id: 'acc2', name: 'Dollar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: '🏦' },
   ];
   const entries: Entry[] = [
     makeEntry({ id: 'i1', type: 'income', amount: 1000, accountId: 'acc1', date: '2026-03-01' }),
@@ -442,14 +442,14 @@ describe('stats and account balances', () => {
   });
 
   it('exports entries as localized CSV', () => {
-    const state = makeState({ accounts, entries, settings: makeSettings(), tags: [{ id: 't1', name: 'Família', color: '#000' }] });
+    const state = makeState({ accounts, entries, settings: makeSettings(), tags: [{ id: 't1', name: 'Family', color: '#000' }] });
     state.entries[0].tags = ['t1'];
-    state.entries[0].description = 'Salário "extra"; bônus';
+    state.entries[0].description = 'Salary "extra"; bonus';
     const csv = entriesToCsv(state, 'pt');
     expect(csv.startsWith('\uFEFFData;Tipo;')).toBe(true);
-    expect(csv).toContain('2026-03-01;Receita;;"Salário ""extra""; bônus";Carteira;;1000,00;BRL;1000,00;Família;');
-    expect(csv).toContain('2026-03-03;Transferencia;;Teste;Carteira;Dólar;300,00;BRL;300,00;;');
-    expect(csv).toContain('Família');
+    expect(csv).toContain('2026-03-01;Receita;;"Salary ""extra""; bonus";Wallet;;1000,00;BRL;1000,00;Family;');
+    expect(csv).toContain('2026-03-03;Transferencia;;Test;Wallet;Dollar;300,00;BRL;300,00;;');
+    expect(csv).toContain('Family');
     expect(csv).toContain('Transferencia');
   });
 });
@@ -508,10 +508,10 @@ describe('i18n and localized helpers', () => {
 
   it('localizes default names and sample descriptions while keeping custom names', () => {
     const sample = sampleState('BRL', 'pt');
-    const customAccounts = sample.accounts.map((account, index) => (index === 0 ? { ...account, name: 'Minha conta' } : account));
+    const customAccounts = sample.accounts.map((account, index) => (index === 0 ? { ...account, name: 'My account' } : account));
     const state = { ...sample, accounts: customAccounts };
     const en = localizeState(state, 'en');
-    expect(en.accounts[0].name).toBe('Minha conta');
+    expect(en.accounts[0].name).toBe('My account');
     expect(en.accounts.find((account) => account.id === 'acc-bank')?.name).toBe('Checking account');
     expect(en.categories.find((category) => category.id === 'c-food')?.name).toBe('Food');
     expect(en.tags.find((tag) => tag.id === 't-family')?.name).toBe('Family');
@@ -543,10 +543,10 @@ describe('i18n and localized helpers', () => {
     const state = makeState({ entries: [makeEntry({ id: 'x1', amount: 0.5, date: '2026-03-04' })], settings: makeSettings() });
     const en = entriesToCsv(state, 'en');
     expect(en.startsWith('\uFEFFDate;Type;')).toBe(true);
-    expect(en).toContain('2026-03-04;Expense;;Teste;Carteira;;0.50;BRL;0.50;;');
+    expect(en).toContain('2026-03-04;Expense;;Test;Wallet;;0.50;BRL;0.50;;');
     const es = entriesToCsv(state, 'es');
     expect(es.startsWith('\uFEFFFecha;Tipo;')).toBe(true);
-    expect(es).toContain('2026-03-04;Gasto;;Teste;Carteira;;0,50;BRL;0,50;;');
+    expect(es).toContain('2026-03-04;Gasto;;Test;Wallet;;0,50;BRL;0,50;;');
     expect(entriesToCsv(state, 'de').startsWith('\uFEFFDatum;Typ;')).toBe(true);
     expect(entriesToCsv(state, 'fr').startsWith('\uFEFFDate;Type;')).toBe(true);
     expect(entriesToCsv(state, 'it').startsWith('\uFEFFData;Tipo;')).toBe(true);
@@ -684,7 +684,7 @@ describe('operation currency and dated conversion', () => {
       toCurrency: 'EUR',
       toOpAmount: 9,
       accountId: 'acc1',
-      description: 'Assinatura',
+      description: 'Subscription',
       tags: [],
       frequency: 'monthly',
       interval: 1,
@@ -734,12 +734,12 @@ describe('operation currency and dated conversion', () => {
           entries: [],
           recurring: [],
           receipts: [
-            { id: 'rc1', createdAt: 1, updatedAt: 1, merchant: 'Loja', date: '2026-03-10', total: 10, currency: 'BRL', items: [], image: 'data:image/jpeg;base64,abc', source: 'ai' },
+            { id: 'rc1', createdAt: 1, updatedAt: 1, merchant: 'Store', date: '2026-03-10', total: 10, currency: 'BRL', items: [], image: 'data:image/jpeg;base64,abc', source: 'ai' },
           ],
         }),
       ),
     );
-    expect(withReceipt?.receipts[0]).toMatchObject({ id: 'rc1', merchant: 'Loja', source: 'ai' });
+    expect(withReceipt?.receipts[0]).toMatchObject({ id: 'rc1', merchant: 'Store', source: 'ai' });
     expect((withReceipt?.receipts[0] as unknown as Record<string, unknown>).image).toBeUndefined();
   });
 
@@ -747,8 +747,8 @@ describe('operation currency and dated conversion', () => {
     const state = makeState({
       settings: makeSettings({ mainCurrency: 'BRL', rates: { BRL: 1, USD: 5, EUR: 6 }, ratesSource: 'Yahoo Finance' }),
       accounts: [
-        { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: 'x' },
-        { id: 'acc2', name: 'Dolar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: 'x' },
+        { id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: 'x' },
+        { id: 'acc2', name: 'Dollar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: 'x' },
       ],
     });
     const base: Recurring = {
@@ -759,7 +759,7 @@ describe('operation currency and dated conversion', () => {
       opCurrency: 'USD',
       opAmount: 10,
       accountId: 'acc1',
-      description: 'Assinatura',
+      description: 'Subscription',
       tags: [],
       frequency: 'monthly',
       interval: 1,
@@ -805,8 +805,8 @@ describe('operation currency and dated conversion', () => {
   it('updates account balances for transfers with fees and destination credit', () => {
     const state = makeState({
       accounts: [
-        { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: 'x' },
-        { id: 'acc2', name: 'Dolar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: 'x' },
+        { id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: 'x' },
+        { id: 'acc2', name: 'Dollar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: 'x' },
       ],
       settings: makeSettings({ rates: { BRL: 1, USD: 5 } }),
       entries: [

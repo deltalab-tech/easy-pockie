@@ -66,7 +66,7 @@ describe('regional settings', () => {
 });
 
 describe('backup password', () => {
-  const secret = 'frase longa e secreta';
+  const secret = 'long and secret phrase';
 
   it('encrypts the backup and opens it only with the right password', async () => {
     const state = sampleState('BRL', 'pt');
@@ -77,7 +77,7 @@ describe('backup password', () => {
     const file = JSON.parse(text);
     expect(isEncryptedBackup(file)).toBe(true);
     const open = async (password: string) => decryptBackup(file, await deriveBackupKey(password, file.kdf.salt, file.kdf.iterations));
-    expect(await open('outra senha qualquer')).toBeNull();
+    expect(await open('some other password')).toBeNull();
     const opened = JSON.parse((await open(secret))!);
     expect(opened.entries).toHaveLength(state.entries.length);
     expect(opened.settings.backupKey).toBeNull();
@@ -85,16 +85,16 @@ describe('backup password', () => {
 
   it('never repeats the encrypted output and detects changes', async () => {
     const key = await deriveBackupKey(secret, undefined, 1000);
-    const [first, second] = [JSON.parse(await encryptBackup('ação', key)), JSON.parse(await encryptBackup('ação', key))];
+    const [first, second] = [JSON.parse(await encryptBackup('naïve café', key)), JSON.parse(await encryptBackup('naïve café', key))];
     expect(first.data).not.toBe(second.data);
-    expect(await decryptBackup(first, key)).toBe('ação');
+    expect(await decryptBackup(first, key)).toBe('naïve café');
     first.data = (first.data[0] === 'A' ? 'B' : 'A') + first.data.slice(1);
     expect(await decryptBackup(first, key)).toBeNull();
   });
 
   it('accepts the same password in either accent encoding', async () => {
-    const composed = await deriveBackupKey('coração!', undefined, 1000);
-    expect(await deriveBackupKey('coração!'.normalize('NFD'), composed.salt, 1000)).toEqual(composed);
+    const composed = await deriveBackupKey('café crème!', undefined, 1000);
+    expect(await deriveBackupKey('café crème!'.normalize('NFD'), composed.salt, 1000)).toEqual(composed);
   });
 
   it('uses a strong key by default and refuses files asking for absurd work', async () => {

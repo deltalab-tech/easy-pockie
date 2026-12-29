@@ -30,6 +30,7 @@ import {
   PROFILES_INDEX_KEY,
   USER_STATE_PREFIX,
   parseProfilesIndex,
+  readProfilesIndex,
   saveProfilesIndex,
   type UserProfile,
 } from './lib/profiles';
@@ -468,14 +469,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     void (async () => {
       let loaded: Pick<ReturnType<typeof loadProfiles>, 'users' | 'activeUserId' | 'unreadableIds'> = { users: [], activeUserId: null, unreadableIds: [] };
-      let savedActiveId: string | null = null;
+      let index: ReturnType<typeof readProfilesIndex> = null;
       try {
         loaded = loadProfiles(localStorage);
-        savedActiveId = parseProfilesIndex(localStorage.getItem(PROFILES_INDEX_KEY))?.activeUserId ?? null;
+        index = readProfilesIndex(localStorage);
       } catch {
         // Storage blocked by the browser: start empty.
       }
-      const order = parseProfilesIndex(readStorage(PROFILES_INDEX_KEY))?.order ?? loaded.users.map((profile) => profile.id);
+      const savedActiveId = index?.activeUserId ?? null;
+      const order = index?.order ?? loaded.users.map((profile) => profile.id);
       const found = await Promise.all(order.map(async (id) => ({ id, state: await persistence.load(id) })));
       if (cancelled) return;
       let users = found.flatMap(({ id, state: saved }) => (saved?.settings.onboarded ? [{ id, state: saved }] : []));
@@ -1592,14 +1594,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   ]);
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
-}
-
-function readStorage(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
 }
 
 export function detectMainCurrency(): string {

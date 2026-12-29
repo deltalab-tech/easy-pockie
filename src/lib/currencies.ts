@@ -3,89 +3,47 @@ import { getLanguage, getLocale, localeFor, normalizeLanguage, type Language } f
 export interface CurrencyInfo {
   code: string;
   symbol: string;
+  /** In English; `currencyName` gives it in the user's language. */
   name: string;
   decimals: number;
   crypto?: boolean;
 }
 
 export const FIAT_CURRENCIES: CurrencyInfo[] = [
-  { code: 'BRL', symbol: 'R$', name: 'Real brasileiro', decimals: 2 },
-  { code: 'USD', symbol: 'US$', name: 'Dólar americano', decimals: 2 },
+  { code: 'BRL', symbol: 'R$', name: 'Brazilian real', decimals: 2 },
+  { code: 'USD', symbol: 'US$', name: 'US dollar', decimals: 2 },
   { code: 'EUR', symbol: '€', name: 'Euro', decimals: 2 },
-  { code: 'GBP', symbol: '£', name: 'Libra esterlina', decimals: 2 },
-  { code: 'ARS', symbol: 'AR$', name: 'Peso argentino', decimals: 2 },
-  { code: 'CLP', symbol: 'CL$', name: 'Peso chileno', decimals: 0 },
-  { code: 'MXN', symbol: 'MX$', name: 'Peso mexicano', decimals: 2 },
-  { code: 'UYU', symbol: '$U', name: 'Peso uruguaio', decimals: 2 },
-  { code: 'PYG', symbol: '₲', name: 'Guarani paraguaio', decimals: 0 },
-  { code: 'BOB', symbol: 'Bs', name: 'Boliviano', decimals: 2 },
-  { code: 'PEN', symbol: 'S/', name: 'Sol peruano', decimals: 2 },
-  { code: 'COP', symbol: 'CO$', name: 'Peso colombiano', decimals: 2 },
-  { code: 'CAD', symbol: 'CA$', name: 'Dólar canadense', decimals: 2 },
-  { code: 'AUD', symbol: 'A$', name: 'Dólar australiano', decimals: 2 },
-  { code: 'CHF', symbol: 'CHF', name: 'Franco suíço', decimals: 2 },
-  { code: 'JPY', symbol: '¥', name: 'Iene japonês', decimals: 0 },
-  { code: 'CNY', symbol: 'CN¥', name: 'Yuan chinês', decimals: 2 },
-  { code: 'INR', symbol: '₹', name: 'Rupia indiana', decimals: 2 },
-  { code: 'NOK', symbol: 'kr', name: 'Coroa norueguesa', decimals: 2 },
-  { code: 'SEK', symbol: 'kr', name: 'Coroa sueca', decimals: 2 },
-  { code: 'DKK', symbol: 'kr', name: 'Coroa dinamarquesa', decimals: 2 },
-  { code: 'PLN', symbol: 'zł', name: 'Zloty polonês', decimals: 2 },
-  { code: 'CZK', symbol: 'Kč', name: 'Coroa tcheca', decimals: 2 },
-  { code: 'ZAR', symbol: 'R', name: 'Rand sul-africano', decimals: 2 },
-  { code: 'NZD', symbol: 'NZ$', name: 'Dólar neozelandês', decimals: 2 },
-  { code: 'SGD', symbol: 'S$', name: 'Dólar de Singapura', decimals: 2 },
-  { code: 'HKD', symbol: 'HK$', name: 'Dólar de Hong Kong', decimals: 2 },
-  { code: 'KRW', symbol: '₩', name: 'Won sul-coreano', decimals: 0 },
-  { code: 'ILS', symbol: '₪', name: 'Novo shekel', decimals: 2 },
-  { code: 'AED', symbol: 'د.إ', name: 'Dirham dos EAU', decimals: 2 },
-  { code: 'TRY', symbol: '₺', name: 'Lira turca', decimals: 2 },
-  { code: 'RON', symbol: 'lei', name: 'Leu romeno', decimals: 2 },
-  { code: 'HUF', symbol: 'Ft', name: 'Florim húngaro', decimals: 2 },
+  { code: 'GBP', symbol: '£', name: 'British pound', decimals: 2 },
+  { code: 'ARS', symbol: 'AR$', name: 'Argentine peso', decimals: 2 },
+  { code: 'CLP', symbol: 'CL$', name: 'Chilean peso', decimals: 0 },
+  { code: 'MXN', symbol: 'MX$', name: 'Mexican peso', decimals: 2 },
+  { code: 'UYU', symbol: '$U', name: 'Uruguayan peso', decimals: 2 },
+  { code: 'PYG', symbol: '₲', name: 'Paraguayan guarani', decimals: 0 },
+  { code: 'BOB', symbol: 'Bs', name: 'Bolivian boliviano', decimals: 2 },
+  { code: 'PEN', symbol: 'S/', name: 'Peruvian sol', decimals: 2 },
+  { code: 'COP', symbol: 'CO$', name: 'Colombian peso', decimals: 2 },
+  { code: 'CAD', symbol: 'CA$', name: 'Canadian dollar', decimals: 2 },
+  { code: 'AUD', symbol: 'A$', name: 'Australian dollar', decimals: 2 },
+  { code: 'CHF', symbol: 'CHF', name: 'Swiss franc', decimals: 2 },
+  { code: 'JPY', symbol: '¥', name: 'Japanese yen', decimals: 0 },
+  { code: 'CNY', symbol: 'CN¥', name: 'Chinese yuan', decimals: 2 },
+  { code: 'INR', symbol: '₹', name: 'Indian rupee', decimals: 2 },
+  { code: 'NOK', symbol: 'kr', name: 'Norwegian krone', decimals: 2 },
+  { code: 'SEK', symbol: 'kr', name: 'Swedish krona', decimals: 2 },
+  { code: 'DKK', symbol: 'kr', name: 'Danish krone', decimals: 2 },
+  { code: 'PLN', symbol: 'zł', name: 'Polish zloty', decimals: 2 },
+  { code: 'CZK', symbol: 'Kč', name: 'Czech koruna', decimals: 2 },
+  { code: 'ZAR', symbol: 'R', name: 'South African rand', decimals: 2 },
+  { code: 'NZD', symbol: 'NZ$', name: 'New Zealand dollar', decimals: 2 },
+  { code: 'SGD', symbol: 'S$', name: 'Singapore dollar', decimals: 2 },
+  { code: 'HKD', symbol: 'HK$', name: 'Hong Kong dollar', decimals: 2 },
+  { code: 'KRW', symbol: '₩', name: 'South Korean won', decimals: 0 },
+  { code: 'ILS', symbol: '₪', name: 'Israeli new shekel', decimals: 2 },
+  { code: 'AED', symbol: 'د.إ', name: 'UAE dirham', decimals: 2 },
+  { code: 'TRY', symbol: '₺', name: 'Turkish lira', decimals: 2 },
+  { code: 'RON', symbol: 'lei', name: 'Romanian leu', decimals: 2 },
+  { code: 'HUF', symbol: 'Ft', name: 'Hungarian forint', decimals: 2 },
 ];
-
-const CRYPTO_NAMES: Record<string, Partial<Record<Language, string>>> = {
-  BTC: { pt: 'Bitcoin', en: 'Bitcoin', es: 'Bitcoin' },
-  ETH: { pt: 'Ethereum', en: 'Ethereum', es: 'Ethereum' },
-  USDT: { pt: 'Tether', en: 'Tether', es: 'Tether' },
-  USDC: { pt: 'USD Coin', en: 'USD Coin', es: 'USD Coin' },
-  BNB: { pt: 'BNB', en: 'BNB', es: 'BNB' },
-  SOL: { pt: 'Solana', en: 'Solana', es: 'Solana' },
-  XRP: { pt: 'XRP', en: 'XRP', es: 'XRP' },
-  ADA: { pt: 'Cardano', en: 'Cardano', es: 'Cardano' },
-  DOGE: { pt: 'Dogecoin', en: 'Dogecoin', es: 'Dogecoin' },
-  TRX: { pt: 'TRON', en: 'TRON', es: 'TRON' },
-  TON: { pt: 'Toncoin', en: 'Toncoin', es: 'Toncoin' },
-  DOT: { pt: 'Polkadot', en: 'Polkadot', es: 'Polkadot' },
-  LTC: { pt: 'Litecoin', en: 'Litecoin', es: 'Litecoin' },
-  AVAX: { pt: 'Avalanche', en: 'Avalanche', es: 'Avalanche' },
-  LINK: { pt: 'Chainlink', en: 'Chainlink', es: 'Chainlink' },
-  MATIC: { pt: 'Polygon', en: 'Polygon', es: 'Polygon' },
-  SHIB: { pt: 'Shiba Inu', en: 'Shiba Inu', es: 'Shiba Inu' },
-  BCH: { pt: 'Bitcoin Cash', en: 'Bitcoin Cash', es: 'Bitcoin Cash' },
-  XLM: { pt: 'Stellar', en: 'Stellar', es: 'Stellar' },
-  ATOM: { pt: 'Cosmos', en: 'Cosmos', es: 'Cosmos' },
-  UNI: { pt: 'Uniswap', en: 'Uniswap', es: 'Uniswap' },
-  XMR: { pt: 'Monero', en: 'Monero', es: 'Monero' },
-  ETC: { pt: 'Ethereum Classic', en: 'Ethereum Classic', es: 'Ethereum Classic' },
-  FIL: { pt: 'Filecoin', en: 'Filecoin', es: 'Filecoin' },
-  NEAR: { pt: 'NEAR Protocol', en: 'NEAR Protocol', es: 'NEAR Protocol' },
-  APT: { pt: 'Aptos', en: 'Aptos', es: 'Aptos' },
-  ARB: { pt: 'Arbitrum', en: 'Arbitrum', es: 'Arbitrum' },
-  OP: { pt: 'Optimism', en: 'Optimism', es: 'Optimism' },
-  ICP: { pt: 'Internet Computer', en: 'Internet Computer', es: 'Internet Computer' },
-  HBAR: { pt: 'Hedera', en: 'Hedera', es: 'Hedera' },
-  VET: { pt: 'VeChain', en: 'VeChain', es: 'VeChain' },
-  ALGO: { pt: 'Algorand', en: 'Algorand', es: 'Algorand' },
-  AAVE: { pt: 'Aave', en: 'Aave', es: 'Aave' },
-  MKR: { pt: 'Maker', en: 'Maker', es: 'Maker' },
-  SAND: { pt: 'The Sandbox', en: 'The Sandbox', es: 'The Sandbox' },
-  MANA: { pt: 'Decentraland', en: 'Decentraland', es: 'Decentraland' },
-  PEPE: { pt: 'Pepe', en: 'Pepe', es: 'Pepe' },
-  SUI: { pt: 'Sui', en: 'Sui', es: 'Sui' },
-  INJ: { pt: 'Injective', en: 'Injective', es: 'Injective' },
-  XTZ: { pt: 'Tezos', en: 'Tezos', es: 'Tezos' },
-};
 
 export const CRYPTO_CURRENCIES: CurrencyInfo[] = [
   { code: 'BTC', symbol: '₿', name: 'Bitcoin', decimals: 8, crypto: true },
@@ -153,10 +111,7 @@ export function currencyName(code: string, lang: Language = getLanguage()): stri
   if (cached) return cached;
   const info = currencyInfo(code);
   let name: string | undefined;
-  const cryptoName = CRYPTO_NAMES[code];
-  if (cryptoName) {
-    name = cryptoName[normalized] ?? cryptoName.en;
-  } else {
+  if (!info.crypto) {
     try {
       name = new Intl.DisplayNames([localeFor(normalized)], { type: 'currency' }).of(code);
     } catch {

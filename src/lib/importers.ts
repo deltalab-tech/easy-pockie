@@ -1,6 +1,8 @@
 import type { Account, Category, Entry, StatementKind } from '../types';
 import { roundAmount } from './currencies';
 import { guessCategoryId } from './categorize';
+import { tr } from './i18n';
+import { LEGACY_MISSING_DESCRIPTION } from './legacyNames';
 import { normalizeFlexibleDate, normalizeText, parseLocalizedNumber } from './parse';
 
 export interface ParsedTransaction {
@@ -9,6 +11,8 @@ export interface ParsedTransaction {
   amount: number;
   externalId?: string;
   categoryHint?: string;
+  /** The statement had no text for it; `description` is a stand-in in the current language. */
+  undescribed?: boolean;
 }
 
 export type DateOrder = 'dmy' | 'mdy';
@@ -29,6 +33,11 @@ const DECIMAL_PATTERN = /[-+]?\d/;
 
 function collapse(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
+}
+
+function describe(text: string): Pick<ParsedTransaction, 'description' | 'undescribed'> {
+  const description = collapse(text).slice(0, 200);
+  return description ? { description } : { description: tr('imports.noDescription'), undescribed: true };
 }
 
 export function decodeStatementBytes(buffer: ArrayBuffer): string {
@@ -67,12 +76,12 @@ function parseOfx(text: string, fileName: string): ParsedStatement {
     if (!date || amount === null || amount === 0) continue;
     const name = ofxTag(block, 'NAME') ?? ofxTag(block, 'PAYEE');
     const memo = ofxTag(block, 'MEMO');
-    let description = name || memo || ofxTag(block, 'TRNTYPE') || 'Lançamento';
+    let description = name || memo || ofxTag(block, 'TRNTYPE') || '';
     if (name && memo && !normalizeText(name).includes(normalizeText(memo)) && normalizeText(memo) !== normalizeText(name)) {
       description = `${name} · ${memo}`;
     }
     const fitId = ofxTag(block, 'FITID');
-    const tx: ParsedTransaction = { date, description: collapse(description).slice(0, 200), amount };
+    const tx: ParsedTransaction = { date, ...describe(description), amount };
     if (fitId) tx.externalId = fitId;
     transactions.push(tx);
   }
@@ -317,8 +326,8 @@ function transactionFromRow(row: string[], columns: ColumnMap, dateOrder?: DateO
   }
   let description = columns.description !== undefined ? collapse(row[columns.description] ?? '') : '';
   const categoryHint = columns.category !== undefined ? collapse(row[columns.category] ?? '') : undefined;
-  if (!description) description = categoryHint || 'Lançamento';
-  const tx: ParsedTransaction = { date, description: description.slice(0, 200), amount };
+  if (!description) description = categoryHint || '';
+  const tx: ParsedTransaction = { date, ...describe(description), amount };
   if (categoryHint) tx.categoryHint = categoryHint;
   return tx;
 }
@@ -398,10 +407,15 @@ function hashText(value: string): string {
   return (hash >>> 0).toString(36);
 }
 
+/** The same in every language, so the same row is recognized when imported again. */
+function referenceText(tx: ParsedTransaction): string {
+  return tx.undescribed ? LEGACY_MISSING_DESCRIPTION : normalizeText(tx.description).slice(0, 80);
+}
+
 export function statementImportRef(tx: ParsedTransaction, occurrence = 0): string {
   // Some banks reuse the same FITID, so the date and amount are part of the reference.
   if (tx.externalId) return `ofx:${tx.externalId}:${tx.date}:${tx.amount.toFixed(2)}`;
-  const description = normalizeText(tx.description).slice(0, 80);
+  const description = referenceText(tx);
   return `csv:${tx.date}:${tx.amount.toFixed(2)}:${hashText(description)}:${occurrence}`;
 }
 
@@ -415,7 +429,7 @@ export function assignImportRefs(transactions: ParsedTransaction[]): string[] {
   const counts = new Map<string, number>();
   return transactions.map((tx) => {
     if (tx.externalId) return statementImportRef(tx);
-    const base = `${tx.date}|${tx.amount.toFixed(2)}|${normalizeText(tx.description).slice(0, 80)}`;
+    const base = `${tx.date}|${tx.amount.toFixed(2)}|${referenceText(tx)}`;
     const occurrence = counts.get(base) ?? 0;
     counts.set(base, occurrence + 1);
     return statementImportRef(tx, occurrence);
@@ -457,7 +471,7 @@ export function buildImportedEntry(
     currency: account.currency,
     accountId: account.id,
     date: tx.date,
-    description: collapse(tx.description) || 'Lançamento',
+    description: collapse(tx.description) || tr('imports.noDescription'),
     tags: [],
     rate: accountRate,
     importRef: options.importRef,

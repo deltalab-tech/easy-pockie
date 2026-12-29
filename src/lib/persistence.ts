@@ -1,6 +1,6 @@
 import type { AppState } from '../types';
-import { readProfileState, removeProfileState, saveProfileState, userStateKey, type StorageLike } from './profiles';
-import { sanitizeState, stateLastModifiedAt } from './state';
+import { legacyKey, newerProfileCopy, parseProfileState, readProfileState, removeProfileState, saveProfileState, userStateKey, type StorageLike } from './profiles';
+import { stateLastModifiedAt } from './state';
 
 /** Larger storage used when `localStorage` (about 5 MB) is full. */
 export interface OverflowStorage {
@@ -55,15 +55,6 @@ export function createIndexedDbStorage(): OverflowStorage {
   };
 }
 
-function parseState(raw: string | null): AppState | null {
-  if (!raw) return null;
-  try {
-    return sanitizeState(JSON.parse(raw));
-  } catch {
-    return null;
-  }
-}
-
 export class ProfilePersistence {
   private readonly overflowed = new Set<string>();
   private readonly latest = new Map<string, number>();
@@ -108,7 +99,7 @@ export class ProfilePersistence {
     const local = readProfileState(this.local, id);
     let stored: AppState | null = null;
     try {
-      stored = parseState(await this.overflow.get(userStateKey(id)));
+      stored = parseProfileState(await this.readOverflow(id));
     } catch {
       stored = null;
     }
@@ -121,14 +112,33 @@ export class ProfilePersistence {
   async raw(id: string): Promise<string | null> {
     const local = this.local.getItem(userStateKey(id));
     if (local) return local;
-    return this.overflow.get(userStateKey(id)).catch(() => null);
+    return this.readOverflow(id).catch(() => null);
   }
 
   remove(id: string): Promise<void> {
     this.latest.set(id, ++this.sequence);
     removeProfileState(this.local, id);
     this.overflowed.delete(id);
-    return this.enqueue(() => this.overflow.delete(userStateKey(id))).catch(() => undefined);
+    return this.enqueue(async () => {
+      await this.overflow.delete(userStateKey(id));
+      await this.overflow.delete(legacyKey(userStateKey(id)));
+    }).catch(() => undefined);
+  }
+
+  /** Also renames what older versions of the app saved. */
+  private async readOverflow(id: string): Promise<string | null> {
+    const key = userStateKey(id);
+    const current = await this.overflow.get(key);
+    const legacy = await this.overflow.get(legacyKey(key));
+    if (!legacy) return current;
+    const value = newerProfileCopy(current, legacy);
+    try {
+      if (value && value !== current) await this.overflow.put(key, value);
+      await this.overflow.delete(legacyKey(key));
+    } catch {
+      // The old copy stays and is found again next time.
+    }
+    return value;
   }
 
   private enqueue<T>(task: () => Promise<T>): Promise<T> {

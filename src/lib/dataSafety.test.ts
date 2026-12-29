@@ -6,11 +6,13 @@ import { AI_CONSENT_VERSION, aiConsentMessage } from './ai';
 import { backupFileName, buildBackupSnapshot, rebaseRates, restoreBackupSecrets } from './backup';
 import { buildCashflow } from './cashflow';
 import { adjustClosedInvoices, applyDueCardInvoices, dueDateForClosing, invoiceAdjustments } from './creditCard';
-import { DriveError, LEGACY_DRIVE_BACKUP_NAME, remoteChangedElsewhere, uploadBackupToDrive } from './drive';
+import { DriveError, remoteChangedElsewhere, uploadBackupToDrive } from './drive';
 import { deleteEntries, deleteImport, postRecurringNow, previewRecurringPause, rescheduleRecurringState, upsertEntries, withEntryStatus } from './entryActions';
+import { setLanguage, type Language } from './i18n';
 import { assignImportRefs, isAlreadyImported, parseStatement } from './importers';
+import { LEGACY_DRIVE_BACKUP_NAME } from './legacyNames';
 import { ProfilePersistence, type OverflowStorage } from './persistence';
-import { loadProfiles, userStateKey } from './profiles';
+import { DRIVE_SESSION_PREFIX, LOCK_ATTEMPTS_PREFIX, PROFILES_INDEX_KEY, legacyKey, loadProfiles, readProfilesIndex, userStateKey } from './profiles';
 import { applyDueRecurring, recurringEntriesForRange, upcomingOccurrences } from './recurring';
 import { sanitizeState } from './state';
 import { accountBalance, entriesToCsv } from './stats';
@@ -190,12 +192,73 @@ describe('saving', () => {
 
   it('reports unreadable profiles instead of dropping them', () => {
     const local = memoryStorage();
-    local.setItem('financas.easy-pockie.users.v1', JSON.stringify({ version: 1, activeUserId: null, order: ['a', 'b'] }));
+    local.setItem(PROFILES_INDEX_KEY, JSON.stringify({ version: 1, activeUserId: null, order: ['a', 'b'] }));
     local.setItem(userStateKey('a'), JSON.stringify(makeState()));
     local.setItem(userStateKey('b'), '{"broken');
     const loaded = loadProfiles(local);
     expect(loaded.users.map((user) => user.id)).toEqual(['a']);
     expect(loaded.unreadableIds).toEqual(['b']);
+  });
+
+  describe('names from older versions', () => {
+    const seedLegacy = (local: ReturnType<typeof memoryStorage>, states: Record<string, string>) => {
+      local.setItem(legacyKey(PROFILES_INDEX_KEY), JSON.stringify({ version: 1, activeUserId: Object.keys(states)[0], order: Object.keys(states) }));
+      for (const [id, value] of Object.entries(states)) local.setItem(legacyKey(userStateKey(id)), value);
+    };
+    const stateWith = (amount: number, updatedAt: number) => JSON.stringify(makeState({ entries: [makeEntry({ amount, updatedAt })] }));
+
+    it('renames everything saved for every user, even with no room for two copies', () => {
+      const local = memoryStorage();
+      seedLegacy(local, { a: stateWith(5, 1), b: '{"broken' });
+      local.setItem(legacyKey(`${DRIVE_SESSION_PREFIX}a`), 'session');
+      local.setItem(legacyKey(`${LOCK_ATTEMPTS_PREFIX}a`), 'attempts');
+      const original = new Map(local.data);
+      local.limit = [...original].reduce((sum, [key, value]) => sum + key.length + value.length, 0);
+      const loaded = loadProfiles(local);
+      expect(loaded).toMatchObject({ activeUserId: 'a', unreadableIds: ['b'] });
+      expect(loaded.users[0].state.entries[0].amount).toBe(5);
+      expect(local.data.size).toBe(original.size);
+      for (const [key, value] of original) {
+        expect(local.data.has(key)).toBe(false);
+        expect([...local.data.values()]).toContain(value);
+      }
+      expect(loadProfiles(local).users).toHaveLength(1);
+    });
+
+    it('still reads the old names when nothing can be written', () => {
+      const local = memoryStorage();
+      seedLegacy(local, { a: stateWith(5, 1) });
+      const setItem = local.setItem;
+      local.setItem = (key, value) => {
+        if (!key.startsWith('financas')) throw new Error('blocked');
+        setItem.call(local, key, value);
+      };
+      expect(loadProfiles(local).users[0].state.entries[0].amount).toBe(5);
+      expect(readProfilesIndex(local)?.activeUserId).toBe('a');
+      expect(local.data.size).toBe(2);
+    });
+
+    it('takes the newest data when a tab with the older version kept writing', () => {
+      const local = memoryStorage();
+      seedLegacy(local, { a: stateWith(5, 1), b: stateWith(6, 1) });
+      loadProfiles(local);
+      seedLegacy(local, { a: stateWith(7, 9e12), b: '{"broken', c: stateWith(8, 1) });
+      const loaded = loadProfiles(local);
+      expect(loaded.users.map((user) => [user.id, user.state.entries[0].amount])).toEqual([['a', 7], ['b', 6], ['c', 8]]);
+    });
+
+    it('renames data in the larger storage and removes both names', async () => {
+      const local = memoryStorage();
+      const overflow = memoryOverflow();
+      await overflow.put(legacyKey(userStateKey('a')), stateWith(5, 1));
+      const persistence = new ProfilePersistence(local, overflow);
+      expect((await persistence.load('a'))?.entries[0].amount).toBe(5);
+      expect([...overflow.data.keys()]).toEqual([userStateKey('a')]);
+      await overflow.put(legacyKey(userStateKey('a')), stateWith(5, 1));
+      local.setItem(legacyKey(userStateKey('a')), stateWith(5, 1));
+      await persistence.remove('a');
+      expect(local.data.size + overflow.data.size).toBe(0);
+    });
   });
 
   it('remembers wrong PIN attempts and the waiting time across reloads', () => {
@@ -211,24 +274,35 @@ describe('saving', () => {
 });
 
 describe('statement import', () => {
+  it('recognizes a row without description imported in another language', () => {
+    const parse = (lang: Language) => {
+      setLanguage(lang);
+      return parseStatement('date,description,amount\n2026-01-05,,-15.00', 'a.csv').transactions;
+    };
+    const [portuguese, english] = [parse('pt'), parse('en')];
+    expect([portuguese[0].description, english[0].description]).toEqual(['Lançamento', 'Entry']);
+    expect(assignImportRefs(english)).toEqual(assignImportRefs(portuguese));
+    expect(assignImportRefs(english)).toEqual(assignImportRefs([{ date: '2026-01-05', amount: -15, description: 'Lançamento' }]));
+  });
+
   it('suggests flipping signs only for card bills with positive purchases', () => {
-    const bill = parseStatement('date,title,amount\n2026-01-05,Mercado,150.00\n2026-01-06,Uber,20.00\n2026-01-07,Pagamento,-90.00', 'fatura.csv');
+    const bill = parseStatement('date,title,amount\n2026-01-05,Market,150.00\n2026-01-06,Uber,20.00\n2026-01-07,Payment,-90.00', 'credit card bill.csv');
     expect(bill).toMatchObject({ guessedKind: 'credit', invertSuggested: true });
-    const usual = parseStatement('date,title,amount\n2026-01-05,Mercado,-150.00', 'fatura.csv');
+    const usual = parseStatement('date,title,amount\n2026-01-05,Market,-150.00', 'credit card bill.csv');
     expect(usual.invertSuggested).toBe(false);
   });
 
   it('reads back its own CSV in every language', () => {
     const [from, to] = defaultAccounts('BRL', 'pt');
     const entries = [
-      makeEntry({ accountId: from.id, amount: 50, description: 'Teste', date: '2026-01-10' }),
-      makeEntry({ accountId: from.id, type: 'income', amount: 70, description: 'Teste', date: '2026-01-11' }),
-      makeEntry({ accountId: from.id, toAccountId: to.id, type: 'transfer', amount: 30, description: 'Teste', date: '2026-01-12' }),
+      makeEntry({ accountId: from.id, amount: 50, description: 'Test', date: '2026-01-10' }),
+      makeEntry({ accountId: from.id, type: 'income', amount: 70, description: 'Test', date: '2026-01-11' }),
+      makeEntry({ accountId: from.id, toAccountId: to.id, type: 'transfer', amount: 30, description: 'Test', date: '2026-01-12' }),
     ];
     for (const lang of ['pt', 'en', 'es', 'de', 'fr', 'it'] as const) {
       const parsed = parseStatement(entriesToCsv(makeState({ entries }), lang), 'x.csv').transactions;
       expect(parsed.map((tx) => [tx.date, tx.amount, tx.description]), lang).toEqual([
-        ['2026-01-10', -50, 'Teste'], ['2026-01-11', 70, 'Teste'], ['2026-01-12', -30, 'Teste'],
+        ['2026-01-10', -50, 'Test'], ['2026-01-11', 70, 'Test'], ['2026-01-12', -30, 'Test'],
       ]);
     }
   });
@@ -262,7 +336,7 @@ describe('statement import', () => {
 
 describe('recurrences', () => {
   const rec: Recurring = {
-    id: 'r', type: 'expense', amount: 100, currency: 'BRL', accountId: defaultAccounts('BRL', 'pt')[0].id, description: 'Aluguel', tags: [], frequency: 'monthly',
+    id: 'r', type: 'expense', amount: 100, currency: 'BRL', accountId: defaultAccounts('BRL', 'pt')[0].id, description: 'Rent', tags: [], frequency: 'monthly',
     interval: 1, startDate: '2026-01-10', nextDate: '2026-02-10', active: true, createdAt: 1,
   };
   const series = () => {
@@ -329,7 +403,7 @@ describe('recurrences', () => {
 describe('closed card bills', () => {
   const bank = defaultAccounts('BRL', 'pt')[0];
   const card: Account = {
-    id: 'card', name: 'Cartão', type: 'credit', currency: 'BRL', initialBalance: 0, color: '', icon: '',
+    id: 'card', name: 'Card', type: 'credit', currency: 'BRL', initialBalance: 0, color: '', icon: '',
     statementClosingDay: 10, paymentDueDay: 17, linkedAccountId: bank.id,
   };
   const closed = (patch: Partial<Account> = {}) =>
@@ -373,7 +447,7 @@ describe('closed card bills', () => {
     const manual = upsertEntries(state, [{ ...invoice(state), amount: 90, toAmount: 90 }]);
     const result = (change: AppState) => invoice(adjustClosedInvoices(manual, change)).amount;
     expect(result(upsertEntries(manual, [makeEntry({ id: 'buy', amount: 130 })]))).toBe(120);
-    expect(result(upsertEntries(manual, [makeEntry({ id: 'buy', amount: 100, description: 'só o nome' })]))).toBe(90);
+    expect(result(upsertEntries(manual, [makeEntry({ id: 'buy', amount: 100, description: 'name only' })]))).toBe(90);
     expect(result(deleteEntries(manual, 'buy', 'single'))).toBe(0);
     expect(result(withEntryStatus(manual, 'buy', 'not_done', 9))).toBe(0);
   });

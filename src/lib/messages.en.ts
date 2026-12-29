@@ -1,6 +1,4 @@
-import type { MessageKey } from './messages.pt';
-
-export const en: Record<MessageKey, string> = {
+export const en = {
   'app.title': 'Easy Pockie — personal finance',
   'app.loading': 'Loading Easy Pockie…',
   'app.newEntry': 'New entry',
@@ -996,4 +994,6 @@ export const en: Record<MessageKey, string> = {
   'recurring.pausePlural': '{count} future entries not yet confirmed will be deleted, starting {date}.',
   'recurring.pauseNote': 'Entries up to today are kept. When you resume, the future ones are created again, without any edits you made to them.',
   'recurring.pauseConfirm': 'Pause and delete',
-};
+} as const;
+
+export type MessageKey = keyof typeof en;

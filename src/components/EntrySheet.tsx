@@ -1144,7 +1144,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                   >
                     {availableCurrencies.map((item) => (
                       <option key={item.code} value={item.code}>
-                        {item.code} · {item.name}
+                        {item.code} · {currencyName(item.code)}
                       </option>
                     ))}
                   </select>
@@ -1163,7 +1163,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                     >
                       {availableCurrencies.map((item) => (
                         <option key={item.code} value={item.code}>
-                          {item.code} · {item.name}
+                          {item.code} · {currencyName(item.code)}
                         </option>
                       ))}
                     </select>

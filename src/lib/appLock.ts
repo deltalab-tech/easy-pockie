@@ -1,4 +1,5 @@
 import type { Settings } from '../types';
+import { LOCK_ATTEMPTS_PREFIX } from './profiles';
 
 export const PIN_MIN_LENGTH = 4;
 export const PIN_MAX_LENGTH = 8;
@@ -222,7 +223,7 @@ export interface LockAttempts {
 
 type AttemptStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-const lockAttemptsKey = (userId: string) => `financas.easy-pockie.lock.${userId}`;
+const lockAttemptsKey = (userId: string) => `${LOCK_ATTEMPTS_PREFIX}${userId}`;
 
 /** Kept in storage so reloading the page does not reset the count or the waiting time. */
 export function loadLockAttempts(storage: AttemptStorage, userId: string, now = Date.now()): LockAttempts {

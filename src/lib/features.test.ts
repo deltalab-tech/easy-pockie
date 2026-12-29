@@ -61,8 +61,8 @@ function makeState(overrides: Partial<AppState> = {}): AppState {
     ...base,
     settings: makeSettings({ language: 'pt' }),
     accounts: [
-      { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
-      { id: 'acc2', name: 'Dólar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: '🏦' },
+      { id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' },
+      { id: 'acc2', name: 'Dollar', type: 'checking', currency: 'USD', initialBalance: 100, color: '#000', icon: '🏦' },
     ],
     ...overrides,
   };
@@ -196,23 +196,23 @@ describe('statement import', () => {
     '<CURDEF>BRL',
     '<BANKACCTFROM><ACCTID>12345<ACCTTYPE>CHECKING</BANKACCTFROM>',
     '<BANKTRANLIST>',
-    '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260305120000<TRNAMT>-123,45<FITID>ABC1<NAME>Padaria Central<MEMO>Pao</STMTTRN>',
-    '<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260310<TRNAMT>2000.00<FITID>ABC2<NAME>Salario</STMTTRN>',
+    '<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20260305120000<TRNAMT>-123,45<FITID>ABC1<NAME>Central Bakery<MEMO>Bread</STMTTRN>',
+    '<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20260310<TRNAMT>2000.00<FITID>ABC2<NAME>Salary</STMTTRN>',
     '</BANKTRANLIST>',
     '</STMTRS></STMTTRNRS></BANKMSGSRSV1>',
     '</OFX>',
   ].join('\n');
 
   it('parses OFX statements with FITID, currency and account id', () => {
-    const parsed = parseStatement(ofx, 'extrato.ofx');
+    const parsed = parseStatement(ofx, 'statement.ofx');
     expect(parsed.format).toBe('ofx');
     expect(parsed.currency).toBe('BRL');
     expect(parsed.accountId).toBe('12345');
     expect(parsed.guessedKind).toBe('bank');
     expect(parsed.transactions).toHaveLength(2);
     expect(parsed.transactions[0]).toMatchObject({ date: '2026-03-05', amount: -123.45, externalId: 'ABC1' });
-    expect(parsed.transactions[0].description).toContain('Padaria Central');
-    expect(parsed.transactions[1]).toMatchObject({ date: '2026-03-10', amount: 2000, externalId: 'ABC2', description: 'Salario' });
+    expect(parsed.transactions[0].description).toContain('Central Bakery');
+    expect(parsed.transactions[1]).toMatchObject({ date: '2026-03-10', amount: 2000, externalId: 'ABC2', description: 'Salary' });
     expect(parseStatement(ofx, 'fatura-cartao.ofx').guessedKind).toBe('credit');
   });
 
@@ -267,17 +267,17 @@ describe('statement import', () => {
   });
 
   it('falls back to positional columns without a header', () => {
-    const csv = ['05/03/2026;Padaria Central;-12,50', '06/03/2026;Salario;2000,00'].join('\n');
+    const csv = ['05/03/2026;Central Bakery;-12,50', '06/03/2026;Salary;2000,00'].join('\n');
     const parsed = parseStatement(csv, 'sem-cabecalho.csv');
     expect(parsed.transactions).toHaveLength(2);
-    expect(parsed.transactions[0]).toMatchObject({ date: '2026-03-05', amount: -12.5, description: 'Padaria Central' });
-    expect(parsed.transactions[1]).toMatchObject({ date: '2026-03-06', amount: 2000, description: 'Salario' });
+    expect(parsed.transactions[0]).toMatchObject({ date: '2026-03-05', amount: -12.5, description: 'Central Bakery' });
+    expect(parsed.transactions[1]).toMatchObject({ date: '2026-03-06', amount: 2000, description: 'Salary' });
   });
 
   it('assigns stable, unique import references', () => {
     const duplicates: ParsedTransaction[] = [
-      { date: '2026-03-05', description: 'Café', amount: -10 },
-      { date: '2026-03-05', description: 'Café', amount: -10 },
+      { date: '2026-03-05', description: 'Coffee', amount: -10 },
+      { date: '2026-03-05', description: 'Coffee', amount: -10 },
     ];
     const refs = assignImportRefs(duplicates);
     expect(refs[0]).not.toBe(refs[1]);
@@ -317,7 +317,7 @@ describe('statement import', () => {
     expect(expense.receiptId).toBeUndefined();
 
     const income = buildImportedEntry(
-      { date: '2026-03-10', description: 'Salário', amount: 2000 },
+      { date: '2026-03-10', description: 'Salary', amount: 2000 },
       { account: state.accounts[0], categories: state.categories, rates: { BRL: 1 }, importRef: 'csv:x', now },
     );
     expect(income.type).toBe('income');
@@ -333,7 +333,7 @@ describe('category guessing', () => {
     expect(guessCategoryId('Supermercado Extra', 'expense', state.categories)).toBe('c-groceries');
     expect(guessCategoryId('Uber *Trip', 'expense', state.categories)).toBe('c-transport');
     expect(guessCategoryId('Salário empresa', 'income', state.categories)).toBe('i-salary');
-    expect(guessCategoryId('Assunto aleatório xyz', 'expense', state.categories)).toBeUndefined();
+    expect(guessCategoryId('Random subject xyz', 'expense', state.categories)).toBeUndefined();
   });
 
   it('falls back to the generic category of the same type', () => {
@@ -347,7 +347,7 @@ describe('AI parsing and configuration', () => {
     expect(parseJsonFromText('{"ok":true}')).toEqual({ ok: true });
     expect(parseJsonFromText('```json\n{"ok":1}\n```')).toEqual({ ok: 1 });
     expect(parseJsonFromText('Claro! {"summary":"ok"} fim')).toEqual({ summary: 'ok' });
-    expect(parseJsonFromText('sem json')).toBeNull();
+    expect(parseJsonFromText('no json')).toBeNull();
   });
 
   it('validates provider configuration', () => {
@@ -376,25 +376,25 @@ describe('AI parsing and configuration', () => {
 
   it('parses receipt drafts with localized numbers and defaults', () => {
     const draft = parseReceiptDraft(
-      '```json\n{"merchant":"Mercado Central","date":"05/03/2026","total":"R$ 1.234,56","currency":"brl","items":[{"description":"Arroz","total":"10,50"},"Feijão"],"notes":"Cartão"}\n```',
+      '```json\n{"merchant":"Central Market","date":"05/03/2026","total":"R$ 1.234,56","currency":"brl","items":[{"description":"Rice","total":"10,50"},"Beans"],"notes":"Card"}\n```',
       'BRL',
     );
     expect(draft).not.toBeNull();
-    expect(draft?.merchant).toBe('Mercado Central');
+    expect(draft?.merchant).toBe('Central Market');
     expect(draft?.date).toBe('2026-03-05');
     expect(draft?.total).toBe(1234.56);
     expect(draft?.currency).toBe('BRL');
     expect(draft?.items).toEqual([
-      { description: 'Arroz', total: 10.5 },
-      { description: 'Feijão' },
+      { description: 'Rice', total: 10.5 },
+      { description: 'Beans' },
     ]);
-    expect(draft?.notes).toBe('Cartão');
+    expect(draft?.notes).toBe('Card');
 
-    const minimal = parseReceiptDraft('{"merchant":"Loja","total":null}', 'EUR');
+    const minimal = parseReceiptDraft('{"merchant":"Store","total":null}', 'EUR');
     expect(minimal?.total).toBeNull();
     expect(minimal?.currency).toBe('EUR');
     expect(minimal?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(parseReceiptDraft('não é json', 'BRL')).toBeNull();
+    expect(parseReceiptDraft('not json', 'BRL')).toBeNull();
   });
 
   it('falls back across free text providers and sends photos to vision models', async () => {
@@ -444,22 +444,22 @@ describe('inconsistency detection and account evaluation', () => {
     setLanguage('pt');
     const state = makeState({
       accounts: [
-        { id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 100, color: '#000', icon: '💵' },
-        { id: 'acc-credit', name: 'Cartão', type: 'credit', currency: 'BRL', initialBalance: -50, color: '#000', icon: '💳' },
-        { id: 'acc-neg', name: 'Conta', type: 'checking', currency: 'BRL', initialBalance: -10, color: '#000', icon: '🏦' },
+        { id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 100, color: '#000', icon: '💵' },
+        { id: 'acc-credit', name: 'Card', type: 'credit', currency: 'BRL', initialBalance: -50, color: '#000', icon: '💳' },
+        { id: 'acc-neg', name: 'Account', type: 'checking', currency: 'BRL', initialBalance: -10, color: '#000', icon: '🏦' },
       ],
       entries: [
-        { id: 'e1', type: 'expense', amount: 20, currency: 'BRL', accountId: 'acc1', date: today, description: 'Café', tags: [], rate: 1, createdAt: 1, updatedAt: 1, categoryId: 'c-food' },
-        { id: 'e2', type: 'expense', amount: 20, currency: 'BRL', accountId: 'acc1', date: today, description: 'Café', tags: [], rate: 1, createdAt: 2, updatedAt: 2, categoryId: 'c-food' },
-        { id: 'e3', type: 'expense', amount: 30, currency: 'BRL', accountId: 'missing', date: today, description: 'Sem conta', tags: [], rate: 0, createdAt: 3, updatedAt: 3, categoryId: 'c-food', receiptId: 'missing-receipt' },
-        { id: 'e4', type: 'expense', amount: 60, currency: 'BRL', accountId: 'acc1', date: today, description: 'Mercado', tags: [], rate: 1, createdAt: 4, updatedAt: 4, receiptId: 'r1' },
-        { id: 'e5', type: 'expense', amount: 15, currency: 'BRL', accountId: 'acc1', date: today, description: 'Sem categoria', tags: [], rate: 1, createdAt: 5, updatedAt: 5 },
-        { id: 'e6', type: 'income', amount: 50, currency: 'BRL', accountId: 'acc1', date: '2999-01-01', description: 'Futuro', tags: [], rate: 1, createdAt: 6, updatedAt: 6, categoryId: 'i-other' },
+        { id: 'e1', type: 'expense', amount: 20, currency: 'BRL', accountId: 'acc1', date: today, description: 'Coffee', tags: [], rate: 1, createdAt: 1, updatedAt: 1, categoryId: 'c-food' },
+        { id: 'e2', type: 'expense', amount: 20, currency: 'BRL', accountId: 'acc1', date: today, description: 'Coffee', tags: [], rate: 1, createdAt: 2, updatedAt: 2, categoryId: 'c-food' },
+        { id: 'e3', type: 'expense', amount: 30, currency: 'BRL', accountId: 'missing', date: today, description: 'No account', tags: [], rate: 0, createdAt: 3, updatedAt: 3, categoryId: 'c-food', receiptId: 'missing-receipt' },
+        { id: 'e4', type: 'expense', amount: 60, currency: 'BRL', accountId: 'acc1', date: today, description: 'Market', tags: [], rate: 1, createdAt: 4, updatedAt: 4, receiptId: 'r1' },
+        { id: 'e5', type: 'expense', amount: 15, currency: 'BRL', accountId: 'acc1', date: today, description: 'No category', tags: [], rate: 1, createdAt: 5, updatedAt: 5 },
+        { id: 'e6', type: 'income', amount: 50, currency: 'BRL', accountId: 'acc1', date: '2999-01-01', description: 'Future', tags: [], rate: 1, createdAt: 6, updatedAt: 6, categoryId: 'i-other' },
       ],
       receipts: [
         {
           id: 'r1',
-          merchant: 'Mercado',
+          merchant: 'Market',
           date: today,
           total: 50,
           currency: 'BRL',
@@ -490,7 +490,7 @@ describe('inconsistency detection and account evaluation', () => {
 
   it('reports no duplicates for transfers and handles clean states', () => {
     const clean = makeState({
-      accounts: [{ id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' }],
+      accounts: [{ id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 500, color: '#000', icon: '💵' }],
       entries: [],
     });
     expect(detectLocalIssues(clean)).toEqual([]);
@@ -498,40 +498,40 @@ describe('inconsistency detection and account evaluation', () => {
 
   it('parses AI issues with severity mapping and source', () => {
     const parsed = parseAiIssues(
-      'Aqui está:\n```json\n{"summary":"Dois pontos","issues":[{"title":"Duplicado","detail":"Café repetido","severity":"high","suggestion":"Apague um"},{"title":"Nota","detail":"Detalhe","severity":"low"},{"title":"Outro","detail":"Detalhe"}]}\n```',
+      'Here it is:\n```json\n{"summary":"Two issues","issues":[{"title":"Duplicate","detail":"Repeated coffee","severity":"high","suggestion":"Delete one"},{"title":"Note","detail":"Detail","severity":"low"},{"title":"Other","detail":"Detail"}]}\n```',
     );
     expect(parsed).not.toBeNull();
-    expect(parsed?.summary).toBe('Dois pontos');
+    expect(parsed?.summary).toBe('Two issues');
     expect(parsed?.issues.map((issue) => issue.severity)).toEqual(['error', 'info', 'warning']);
     expect(parsed?.issues.every((issue) => issue.source === 'ai')).toBe(true);
-    expect(parsed?.issues[0].suggestion).toBe('Apague um');
-    expect(parseAiIssues('texto qualquer')).toBeNull();
-    expect(parseAiIssues('{"summary":"Nada encontrado","issues":[]}')).toEqual({ summary: 'Nada encontrado', issues: [] });
+    expect(parsed?.issues[0].suggestion).toBe('Delete one');
+    expect(parseAiIssues('any text')).toBeNull();
+    expect(parseAiIssues('{"summary":"Nothing found","issues":[]}')).toEqual({ summary: 'Nothing found', issues: [] });
   });
 
   it('parses AI evaluations and clamps the score', () => {
     const parsed = parseAiEvaluation(
-      '{"summary":"Boa saúde","score":"150","strengths":["Reserva"],"risks":["Cartão"],"recommendations":["Pague a fatura"]}',
+      '{"summary":"Good health","score":"150","strengths":["Savings"],"risks":["Card"],"recommendations":["Pay the bill"]}',
     );
     expect(parsed).not.toBeNull();
     expect(parsed?.score).toBe(100);
-    expect(parsed?.strengths).toEqual(['Reserva']);
-    expect(parsed?.risks).toEqual(['Cartão']);
-    expect(parsed?.recommendations).toEqual(['Pague a fatura']);
+    expect(parsed?.strengths).toEqual(['Savings']);
+    expect(parsed?.risks).toEqual(['Card']);
+    expect(parsed?.recommendations).toEqual(['Pay the bill']);
     expect(parseAiEvaluation('{"summary":"","score":"abc","strengths":[],"risks":[],"recommendations":[]}')).toBeNull();
     expect(parseAiEvaluation('{"summary":"Ok","score":-20}')?.score).toBe(0);
     expect(parseAiEvaluation('{"foo":"bar"}')).toBeNull();
-    expect(parseAiEvaluation('sem json')).toBeNull();
+    expect(parseAiEvaluation('no json')).toBeNull();
   });
 
   it('summarizes account metrics for the last three months', () => {
     setLanguage('pt');
     const state = makeState({
-      accounts: [{ id: 'acc1', name: 'Carteira', type: 'cash', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '💵' }],
+      accounts: [{ id: 'acc1', name: 'Wallet', type: 'cash', currency: 'BRL', initialBalance: 1000, color: '#000', icon: '💵' }],
       settings: makeSettings({ language: 'pt', mainCurrency: 'BRL', rates: { BRL: 1 } }),
       entries: [
-        { id: 'i1', type: 'income', amount: 3000, currency: 'BRL', accountId: 'acc1', date: `${month}-01`, description: 'Salário', tags: [], rate: 1, createdAt: 1, updatedAt: 1, categoryId: 'i-salary' },
-        { id: 'x1', type: 'expense', amount: 500, currency: 'BRL', accountId: 'acc1', date: `${month}-02`, description: 'Mercado', tags: [], rate: 1, createdAt: 2, updatedAt: 2, categoryId: 'c-groceries' },
+        { id: 'i1', type: 'income', amount: 3000, currency: 'BRL', accountId: 'acc1', date: `${month}-01`, description: 'Salary', tags: [], rate: 1, createdAt: 1, updatedAt: 1, categoryId: 'i-salary' },
+        { id: 'x1', type: 'expense', amount: 500, currency: 'BRL', accountId: 'acc1', date: `${month}-02`, description: 'Market', tags: [], rate: 1, createdAt: 2, updatedAt: 2, categoryId: 'c-groceries' },
       ],
       budgets: [{ id: 'b1', categoryId: 'c-groceries', amount: 400, startMonth: month, endMonth: null, createdAt: 1 }],
     });
@@ -548,10 +548,10 @@ describe('inconsistency detection and account evaluation', () => {
     const consistency = buildConsistencyMessages(state, []);
     expect(consistency).toHaveLength(2);
     expect(consistency[0].role).toBe('system');
-    expect(consistency[1].text).toContain('Carteira');
+    expect(consistency[1].text).toContain('Wallet');
     const review = buildAccountReviewMessages(state, metrics);
     expect(review[0].text).toContain('JSON');
-    expect(review[1].text).toContain('Carteira');
+    expect(review[1].text).toContain('Wallet');
   });
 });
 

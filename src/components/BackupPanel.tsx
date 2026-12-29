@@ -30,7 +30,7 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
   };
 
   const handleExportCsv = () => {
-    downloadText(`financas-lancamentos-${todayISO()}.csv`, entriesToCsv(state), 'text/csv;charset=utf-8');
+    downloadText(`easy-pockie-entries-${todayISO()}.csv`, entriesToCsv(state), 'text/csv;charset=utf-8');
     notify(t('notify.csvExported'));
   };
 
