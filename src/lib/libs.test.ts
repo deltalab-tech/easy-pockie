@@ -446,8 +446,8 @@ describe('stats and account balances', () => {
     state.entries[0].description = 'Salário "extra"; bônus';
     const csv = entriesToCsv(state, 'pt');
     expect(csv.startsWith('\uFEFFData;Tipo;')).toBe(true);
-    expect(csv).toContain('01/03/2026;Receita;;"Salário ""extra""; bônus";Carteira;;1000,00;BRL;1000,00;Família;');
-    expect(csv).toContain('03/03/2026;Transferencia;;Teste;Carteira;Dólar;300,00;BRL;300,00;;');
+    expect(csv).toContain('2026-03-01;Receita;;"Salário ""extra""; bônus";Carteira;;1000,00;BRL;1000,00;Família;');
+    expect(csv).toContain('2026-03-03;Transferencia;;Teste;Carteira;Dólar;300,00;BRL;300,00;;');
     expect(csv).toContain('Família');
     expect(csv).toContain('Transferencia');
   });
@@ -542,10 +542,10 @@ describe('i18n and localized helpers', () => {
     const state = makeState({ entries: [makeEntry({ id: 'x1', amount: 0.5, date: '2026-03-04' })], settings: makeSettings() });
     const en = entriesToCsv(state, 'en');
     expect(en.startsWith('\uFEFFDate;Type;')).toBe(true);
-    expect(en).toContain('03/04/2026;Expense;;Teste;Carteira;;0.50;BRL;0.50;;');
+    expect(en).toContain('2026-03-04;Expense;;Teste;Carteira;;0.50;BRL;0.50;;');
     const es = entriesToCsv(state, 'es');
     expect(es.startsWith('\uFEFFFecha;Tipo;')).toBe(true);
-    expect(es).toContain('04/03/2026;Gasto;;Teste;Carteira;;0,50;BRL;0,50;;');
+    expect(es).toContain('2026-03-04;Gasto;;Teste;Carteira;;0,50;BRL;0,50;;');
     expect(entriesToCsv(state, 'de').startsWith('\uFEFFDatum;Typ;')).toBe(true);
     expect(entriesToCsv(state, 'fr').startsWith('\uFEFFDate;Type;')).toBe(true);
     expect(entriesToCsv(state, 'it').startsWith('\uFEFFData;Tipo;')).toBe(true);

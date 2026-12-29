@@ -1,3 +1,4 @@
+import type { BackupKey } from './lib/backupCrypto';
 import type { Language } from './lib/i18n';
 
 export type EntryType = 'expense' | 'income' | 'transfer';
@@ -175,6 +176,8 @@ export interface Settings {
   aiOwnApiKey: string;
   aiOwnModel: string;
   backupIncludeAiKeys: boolean;
+  /** Key derived from the backup password; stays on this device. */
+  backupKey?: BackupKey | null;
   sampleDataActive: boolean;
   appLockEnabled: boolean;
   appLockPinHash: string;

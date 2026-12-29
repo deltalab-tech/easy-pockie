@@ -3,7 +3,7 @@ import type { Entry } from './types';
 import { StoreProvider, useEffectiveTheme, useStore } from './store';
 import { currentMonthKey, todayISO } from './lib/date';
 import { isDuePendingEntry } from './lib/entryStatus';
-import { getLocale, localeFor, useT, type MessageKey } from './lib/i18n';
+import { getLocale, useT, type MessageKey } from './lib/i18n';
 import { setMoneyValuesHidden } from './lib/currencies';
 import { detectDevice } from './lib/device';
 import { Dashboard } from './screens/Dashboard';
@@ -13,6 +13,7 @@ import { PendingSheet } from './components/PendingSheet';
 import { LockScreen } from './components/LockScreen';
 import { ConsentDialog } from './components/Sheet';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { BackupUnlockPrompt } from './components/BackupPassword';
 import { InvoicePrompt } from './components/InvoicePrompt';
 import { StorageNotices } from './components/StorageNotices';
 import { ValuesVisibilityProvider } from './components/ValuesVisibility';
@@ -280,6 +281,7 @@ function MainApp() {
       />
 
       <InvoicePrompt />
+      <BackupUnlockPrompt />
 
       {driveCompare && (
         <div className="sheet-backdrop center-dialog">
@@ -356,8 +358,8 @@ function AppRouter() {
   }, [theme]);
 
   useEffect(() => {
-    document.documentElement.lang = localeFor(state.settings.language);
-  }, [state.settings.language]);
+    document.documentElement.lang = getLocale();
+  }, [t]);
 
   useEffect(() => {
     document.title = t('app.title');

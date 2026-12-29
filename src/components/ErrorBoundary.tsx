@@ -11,7 +11,7 @@ function rescueCopy(): string {
     if (!key?.startsWith(USER_STATE_PREFIX)) continue;
     try {
       copy[key] = JSON.parse(localStorage.getItem(key) ?? 'null', (name, value: unknown) =>
-        /^(aiOwnApiKey|aiGeminiApiKey|appLockPinHash|appLockPinSalt|appLockCredentialId)$/.test(name) ? '' : value,
+        /^(backupKey|aiOwnApiKey|aiGeminiApiKey|appLockPinHash|appLockPinSalt|appLockCredentialId)$/.test(name) ? '' : value,
       );
     } catch {
       copy[key] = null;

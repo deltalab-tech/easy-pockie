@@ -5,11 +5,13 @@ import { ACCOUNT_TYPE_KEYS } from '../data/defaults';
 import { CRYPTO_CURRENCIES, CURRENCIES, FIAT_CURRENCIES, currencyInfo, currencyName, formatMoney, formatNumber } from '../lib/currencies';
 import { accountBalances, entriesToCsv, totalBalanceMain } from '../lib/stats';
 import { downloadText } from '../lib/download';
-import { backupFileName, buildBackupSnapshot } from '../lib/backup';
+import { backupFileName, serializeBackup } from '../lib/backup';
 import { profileInitials } from '../lib/profiles';
 import { parseAmountInput } from '../lib/math';
 import { todayISO } from '../lib/date';
-import { LANGUAGE_OPTIONS, getLocale, useT, type Language } from '../lib/i18n';
+import { getLocale, useT } from '../lib/i18n';
+import { LanguageSelect } from '../components/LanguageSelect';
+import { BackupPasswordSettings } from '../components/BackupPassword';
 import { Icon } from '../components/Icons';
 import { ConfirmDialog } from '../components/Sheet';
 import { AccountSheet, CategorySheet, TagSheet } from '../components/ManageSheets';
@@ -24,7 +26,9 @@ type Section = 'accounts' | 'categories' | 'imports' | 'ai' | 'profile' | 'setti
 type CategoryTab = 'expense' | 'income' | 'tags';
 
 function formatRateText(rate: number): string {
-  const fixed = String(Number(rate.toFixed(6)));
+  // Small rates (a real in bitcoins, for instance) need significant digits, not a fixed number of decimals.
+  const decimals = Math.min(20, Math.max(6, 6 - Math.floor(Math.log10(rate))));
+  const fixed = rate.toFixed(decimals).replace(/\.?0+$/, '');
   return getLocale() === 'en-US' ? fixed : fixed.replace('.', ',');
 }
 
@@ -33,8 +37,9 @@ function RateInput({ code, mainCurrency, rate, onCommit }: { code: string; mainC
   const [text, setText] = useState(() => formatRateText(rate));
   useEffect(() => {
     setText(formatRateText(rate));
-  }, [rate]);
+  }, [rate, t]);
   const commit = () => {
+    if (text === formatRateText(rate)) return;
     const parsed = parseAmountInput(text);
     if (Number.isFinite(parsed) && parsed > 0) onCommit(parsed);
     else setText(formatRateText(rate));
@@ -130,9 +135,13 @@ export function More({ notify }: { notify: (message: string) => void }) {
 
   const tagUsage = (tagId: string) => entries.filter((entry) => entry.tags.includes(tagId)).length;
 
-  const handleExportJson = () => {
-    downloadText(backupFileName(), JSON.stringify(buildBackupSnapshot(state), null, 2), 'application/json');
-    notify(t('notify.backupExported'));
+  const handleExportJson = async () => {
+    try {
+      downloadText(backupFileName(), await serializeBackup(state), 'application/json');
+      notify(t('notify.backupExported'));
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error));
+    }
   };
 
   const handleExportCsv = () => {
@@ -532,20 +541,7 @@ export function More({ notify }: { notify: (message: string) => void }) {
                 </button>
               ))}
             </div>
-            <label className="labeled-input">
-              <span>{t('more.language')}</span>
-              <select
-                className="text-input"
-                value={settings.language}
-                onChange={(event) => store.updateSettings({ language: event.target.value as Language })}
-              >
-                {LANGUAGE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <LanguageSelect label={t('more.language')} />
             <p className="hint-line">{t('more.languageHint')}</p>
             <label className="toggle-row">
               <span>
@@ -725,6 +721,7 @@ export function More({ notify }: { notify: (message: string) => void }) {
                 onChange={(event) => store.updateSettings({ backupIncludeAiKeys: event.target.checked })}
               />
             </label>
+            <BackupPasswordSettings notify={notify} />
             <p className="hint-line">
               <Icon name="info" size={14} /> {t('more.dataHint')}
             </p>
@@ -871,12 +868,12 @@ export function More({ notify }: { notify: (message: string) => void }) {
         message={t('more.importMessage')}
         confirmLabel={t('more.importConfirm')}
         danger
-        onConfirm={() => {
-          if (pendingImport !== null) {
-            const result = store.importState(pendingImport);
-            notify(result.ok ? t('notify.backupImported') : result.error ?? t('notify.backupImportFailed'));
-          }
+        onConfirm={async () => {
           setPendingImport(null);
+          if (pendingImport === null) return;
+          const result = await store.importState(pendingImport);
+          if (result.ok) notify(t('notify.backupImported'));
+          else if (result.error) notify(result.error);
         }}
         onCancel={() => setPendingImport(null)}
       />

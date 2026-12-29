@@ -1,3 +1,4 @@
+import { sanitizeBackupKey } from './backupCrypto';
 import type { Account, AiProvider, AppState, Budget, Category, Entry, FeeMode, ImportRecord, Receipt, Recurring, Settings, Tag, ThemeMode } from '../types';
 import { DEFAULT_SETTINGS } from '../data/defaults';
 import { defaultRatesFor } from './currencies';
@@ -15,14 +16,14 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function sanitizeSettings(raw: unknown): Settings {
   const base = DEFAULT_SETTINGS('USD');
   if (!isRecord(raw)) return base;
-  const mainCurrency = typeof raw.mainCurrency === 'string' && raw.mainCurrency.length === 3 ? raw.mainCurrency : base.mainCurrency;
+  const mainCurrency = typeof raw.mainCurrency === 'string' && CURRENCY_CODE_RE.test(raw.mainCurrency) ? raw.mainCurrency : base.mainCurrency;
   const rates = isRecord(raw.rates)
     ? (Object.fromEntries(
         Object.entries(raw.rates).filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value > 0),
       ) as Record<string, number>)
     : {};
   const enabled = Array.isArray(raw.enabledCurrencies)
-    ? raw.enabledCurrencies.filter((code): code is string => typeof code === 'string' && code.length === 3)
+    ? raw.enabledCurrencies.filter((code): code is string => typeof code === 'string' && CURRENCY_CODE_RE.test(code))
     : base.enabledCurrencies;
   const theme: ThemeMode = raw.theme === 'light' || raw.theme === 'dark' || raw.theme === 'system' ? raw.theme : 'system';
   const lastSynced =
@@ -73,6 +74,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     aiOwnApiKey: migrateGemini ? legacyGeminiKey : text(raw.aiOwnApiKey, 500),
     aiOwnModel: migrateGemini ? legacyGeminiModel || 'gemini-2.0-flash' : text(raw.aiOwnModel, 120),
     backupIncludeAiKeys: raw.backupIncludeAiKeys === true,
+    backupKey: sanitizeBackupKey(raw.backupKey),
     sampleDataActive: raw.sampleDataActive === true,
     appLockEnabled,
     appLockPinHash: appLockEnabled ? lockPinHash : '',
@@ -86,7 +88,8 @@ export function sanitizeSettings(raw: unknown): Settings {
   };
 }
 
-const CURRENCY_CODE_RE = /^[A-Z0-9]{3,5}$/;
+/** Fiat codes have 3 letters; cryptocurrencies go from 2 (OP) to 5 (MATIC). */
+const CURRENCY_CODE_RE = /^[A-Z0-9]{2,5}$/;
 
 function positiveFinite(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;

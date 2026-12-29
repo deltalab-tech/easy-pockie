@@ -18,9 +18,9 @@ import { adjustClosedInvoices, applyDueCardInvoices, invoiceAdjustments, type In
 import { todayISO } from './lib/date';
 import { uid } from './lib/stats';
 import { buildRatesFromUsdQuotes, fetchYahooQuotes, mergeRates } from './lib/rates';
-import { buildBackupSnapshot, normalizeCardAccountsForBackup, restoreBackupSecrets } from './lib/backup';
+import { serializeBackup, normalizeCardAccountsForBackup, restoreBackupSecrets } from './lib/backup';
 import { clearLockAttempts, lockSettingsOf, normalizeAutoLockDelay } from './lib/appLock';
-import { detectBrowserLanguage, detectSupportedBrowserLanguage, getLanguage, getLocale, normalizeLanguage, setLanguage, tr, translate, type Language } from './lib/i18n';
+import { detectBrowserLanguage, detectSupportedBrowserLanguage, getLanguage, getLocale, loadLanguage, normalizeLanguage, setLanguage, tr, translate, type Language } from './lib/i18n';
 import { sanitizeState, stateLastModifiedAt } from './lib/state';
 import {
   LEGACY_STORAGE_KEY,
@@ -33,6 +33,7 @@ import {
   saveProfilesIndex,
   type UserProfile,
 } from './lib/profiles';
+import { canEncryptBackups, decryptBackup, deriveBackupKey, isEncryptedBackup, type BackupKey } from './lib/backupCrypto';
 import { ProfilePersistence, createIndexedDbStorage } from './lib/persistence';
 import {
   DriveError,
@@ -154,7 +155,12 @@ export interface StoreValue {
   setRate: (code: string, rate: number) => void;
   setEnabledCurrencies: (codes: string[]) => void;
   applyRecurring: () => number;
-  importState: (raw: string) => ActionResult;
+  /** Fails without an error message when the user cancels the password prompt. */
+  importState: (raw: string) => Promise<ActionResult>;
+  setBackupPassword: (password: string | null) => Promise<ActionResult>;
+  /** Shown while an encrypted backup waits for its password. */
+  backupPrompt: { wrong: boolean } | null;
+  answerBackupPrompt: (password: string | null) => void;
   resetAll: (sample: boolean) => void;
 }
 
@@ -220,6 +226,7 @@ function contentSignature(state: AppState): string {
       aiOwnApiKey: settings.aiOwnApiKey,
       aiOwnModel: settings.aiOwnModel,
       backupIncludeAiKeys: settings.backupIncludeAiKeys,
+      backupKey: settings.backupKey?.salt ?? '',
       sampleDataActive: settings.sampleDataActive,
     },
   });
@@ -263,6 +270,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [ratesError, setRatesError] = useState<string | null>(null);
   const [appUnlocked, setAppUnlocked] = useState(false);
   const [invoicePrompt, setInvoicePrompt] = useState<InvoiceAdjustment[] | null>(null);
+  const [backupPrompt, setBackupPrompt] = useState<{ wrong: boolean } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const [unreadableProfiles, setUnreadableProfiles] = useState<string[]>([]);
   const [driveRetry, setDriveRetry] = useState(0);
@@ -286,6 +294,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const lastSyncedSignatureRef = useRef<string | null>(null);
   const driveFailuresRef = useRef(0);
   const persistedRef = useRef(new Map<string, AppState>());
+  const backupAnswerRef = useRef<((password: string | null) => void) | null>(null);
   const invoiceAnswerRef = useRef<((accepted: boolean) => void) | null>(null);
 
   profilesRef.current = profiles;
@@ -480,6 +489,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           });
         }
       }
+      // A slow connection must not keep the app closed: it opens in English and switches later.
+      await Promise.race([loadLanguage(nextLang), new Promise((resolve) => window.setTimeout(resolve, 5000))]);
+      if (cancelled) return;
       setLanguage(nextLang);
       setDraft(makeDraft(nextLang));
       setProfiles(users);
@@ -646,7 +658,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     answer?.(accepted);
   }, []);
 
-  useEffect(() => () => answerInvoicePrompt(false), [activeUserId, answerInvoicePrompt]);
+  const answerBackupPrompt = useCallback((password: string | null) => {
+    const answer = backupAnswerRef.current;
+    backupAnswerRef.current = null;
+    if (password === null) setBackupPrompt(null);
+    answer?.(password);
+  }, []);
+
+  /** Reads a backup, asking for its password when needed. `null` means the user gave up. */
+  const openBackup = useCallback(async (text: string): Promise<{ content: unknown; key: BackupKey | null } | null> => {
+    const file: unknown = JSON.parse(text);
+    if (!isEncryptedBackup(file)) return { content: file, key: null };
+    if (!canEncryptBackups()) throw new Error(tr('backup.passwordUnsupported'));
+    const saved = stateRef.current?.settings.backupKey;
+    const opened = saved?.salt === file.kdf.salt ? await decryptBackup(file, saved) : null;
+    if (saved && opened !== null) return { content: JSON.parse(opened), key: saved };
+    for (let wrong = false; ; wrong = true) {
+      const password = await new Promise<string | null>((resolve) => {
+        backupAnswerRef.current?.(null);
+        backupAnswerRef.current = resolve;
+        setBackupPrompt({ wrong });
+      });
+      if (password === null) return null;
+      const key = await deriveBackupKey(password, file.kdf.salt, file.kdf.iterations);
+      const plain = await decryptBackup(file, key);
+      if (plain === null) continue;
+      setBackupPrompt(null);
+      return { content: JSON.parse(plain), key };
+    }
+  }, []);
+
+  useEffect(
+    () => () => {
+      answerInvoicePrompt(false);
+      answerBackupPrompt(null);
+    },
+    [activeUserId, answerInvoicePrompt, answerBackupPrompt],
+  );
 
   const markSynced = useCallback((userId: string, now: number, remoteModifiedAt: number | null) => {
     setProfiles((prev) =>
@@ -813,11 +861,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setDriveSyncing(true);
       const now = Date.now();
       const signatureState: AppState = { ...current, settings: { ...current.settings, driveLastSyncedAt: now } };
-      const snapshot = buildBackupSnapshot(current, now);
       let conflictTime: number | null = null;
       try {
+        const text = await serializeBackup(current, now);
         const saved = await runDriveOperation((accessToken) =>
-          uploadBackupToDrive(accessToken, JSON.stringify(snapshot), (remote) => {
+          uploadBackupToDrive(accessToken, text, (remote) => {
             if (!remoteChangedElsewhere(remote, current.settings)) return true;
             conflictTime = remote.modifiedTime;
             return false;
@@ -949,6 +997,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setAppUnlocked(false);
         hiddenAtRef.current = null;
       },
+      backupPrompt,
+      answerBackupPrompt,
+      setBackupPassword: async (password) => {
+        const userId = activeUserIdRef.current;
+        try {
+          const backupKey = password === null ? null : await deriveBackupKey(password);
+          if (activeUserIdRef.current !== userId) return { ok: false };
+          setState((prev) => ({ ...prev, settings: { ...prev.settings, backupKey } }));
+          return { ok: true };
+        } catch {
+          return { ok: false, error: tr('backup.passwordUnsupported') };
+        }
+      },
       invoicePrompt,
       answerInvoicePrompt,
       saveFailed,
@@ -1056,8 +1117,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         try {
           const now = Date.now();
           const signatureState: AppState = { ...current, settings: { ...current.settings, driveLastSyncedAt: now } };
-          const snapshot = buildBackupSnapshot(current, now);
-          const saved = await runDriveOperation((accessToken) => uploadBackupToDrive(accessToken, JSON.stringify(snapshot)));
+          const text = await serializeBackup(current, now);
+          const saved = await runDriveOperation((accessToken) => uploadBackupToDrive(accessToken, text));
           clearDriveCompare();
           lastSyncedSignatureRef.current = stateSignature(signatureState);
           if (activeUserIdRef.current === targetId) markSynced(targetId, now, saved.modifiedTime);
@@ -1081,13 +1142,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         try {
           const raw = await runDriveOperation((accessToken) => downloadBackupFromDrive(accessToken));
           if (raw === null) return { ok: false, error: tr('drive.errorNoFile') };
-          let parsed: unknown;
+          let opened: Awaited<ReturnType<typeof openBackup>>;
           try {
-            parsed = JSON.parse(raw.text);
-          } catch {
-            return { ok: false, error: tr('store.invalidJson') };
+            opened = await openBackup(raw.text);
+          } catch (error) {
+            return { ok: false, error: error instanceof SyntaxError ? tr('store.invalidJson') : driveErrorMessage(error, 'drive.errorSync') };
           }
-          const cleanRaw = sanitizeState(parsed);
+          if (!opened) return { ok: false };
+          const cleanRaw = sanitizeState(opened.content);
           if (!cleanRaw) return { ok: false, error: tr('store.invalidBackup') };
           if (activeUserIdRef.current !== targetId) return { ok: false, error: tr('drive.errorCancelled') };
           const clean = normalizeCardAccountsForBackup(cleanRaw);
@@ -1105,7 +1167,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             },
             current,
           );
-          setLanguage(restored.settings.language);
+          // From now on this device protects the shared backup with the same password.
+          if (opened.key) restored.settings.backupKey = opened.key;
           const localized = localizeState(restored, restored.settings.language);
           lastSyncedSignatureRef.current = stateSignature(localized);
           clearDriveCompare();
@@ -1433,13 +1496,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       },
       applyRecurring,
-      importState: (raw) => {
+      importState: async (raw) => {
+        const userId = activeUserIdRef.current;
         try {
-          const parsed = JSON.parse(raw);
-          const cleanRaw = sanitizeState(parsed);
+          const opened = await openBackup(raw);
+          if (!opened || activeUserIdRef.current !== userId) return { ok: false };
+          const cleanRaw = sanitizeState(opened.content);
           if (!cleanRaw) return { ok: false, error: tr('store.invalidBackup') };
           const clean = normalizeCardAccountsForBackup(cleanRaw);
-          setLanguage(clean.settings.language);
           const current = stateRef.current;
           const restored = restoreBackupSecrets(clean, current);
           // Drive sync times belong to this device, not to the imported file.
@@ -1492,6 +1556,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setState,
     commitEntries,
     markSynced,
+    openBackup,
+    backupPrompt,
+    answerBackupPrompt,
     invoicePrompt,
     answerInvoicePrompt,
     saveFailed,

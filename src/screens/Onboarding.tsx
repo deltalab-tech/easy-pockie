@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { detectMainCurrency, useStore } from '../store';
 import { currencyName, formatMoney } from '../lib/currencies';
-import { LANGUAGE_OPTIONS, useT, type Language } from '../lib/i18n';
+import { useT } from '../lib/i18n';
+import { LanguageSelect } from '../components/LanguageSelect';
 import { Icon } from '../components/Icons';
 import { CurrencyOptions } from '../components/CurrencyOptions';
 
@@ -28,20 +29,7 @@ export function Onboarding() {
       </div>
 
       <div className="onboarding-card">
-        <label className="labeled-input">
-          <span>{t('onboarding.language')}</span>
-          <select
-            className="text-input"
-            value={language}
-            onChange={(event) => store.updateSettings({ language: event.target.value as Language })}
-          >
-            {LANGUAGE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <LanguageSelect label={t('onboarding.language')} />
 
         <label className="labeled-input">
           <span>{t('onboarding.nameLabel')}</span>

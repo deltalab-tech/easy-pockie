@@ -67,13 +67,9 @@ function csvField(value: string): string {
   return needsQuotes ? `"${escaped}"` : escaped;
 }
 
+/** Decimals follow the language, as spreadsheets expect; dates are always ISO (YYYY-MM-DD), which is never ambiguous. */
 function csvNumber(value: number, lang: Language, decimals = 2): string {
   return value.toFixed(decimals).replace('.', lang === 'en' ? '.' : ',');
-}
-
-function csvDate(iso: string, lang: Language): string {
-  const [year, month, day] = iso.split('-');
-  return lang === 'en' ? `${month}/${day}/${year}` : `${day}/${month}/${year}`;
 }
 
 export function entriesToCsv(state: AppState, lang: Language = getLanguage()): string {
@@ -90,7 +86,7 @@ export function entriesToCsv(state: AppState, lang: Language = getLanguage()): s
     const mainValue = entry.amount * entry.rate;
     lines.push(
       [
-        csvDate(entry.date, lang),
+        entry.date,
         CSV_TYPES[lang][entry.type],
         category,
         entry.description,

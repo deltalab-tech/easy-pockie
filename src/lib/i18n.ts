@@ -1,19 +1,44 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { de } from './messages.de';
+import { DATA_MESSAGES, type DataMessageKey } from './messages.data';
 import { en } from './messages.en';
-import { es } from './messages.es';
-import { fr } from './messages.fr';
-import { it } from './messages.it';
-import { pt, type MessageKey } from './messages.pt';
+import type { MessageKey as PackKey } from './messages.pt';
 
-export type { MessageKey } from './messages.pt';
+export type MessageKey = PackKey | DataMessageKey;
+type Pack = Record<PackKey, string>;
 
 export const LANGUAGES = ['de', 'en', 'es', 'fr', 'it', 'pt'] as const;
 export type Language = (typeof LANGUAGES)[number];
 
 const LOCALES: Record<Language, string> = { de: 'de-DE', en: 'en-US', es: 'es-ES', fr: 'fr-FR', it: 'it-IT', pt: 'pt-BR' };
 
-const MESSAGES: Record<Language, Record<MessageKey, string>> = { de, en, es, fr, it, pt };
+/** English ships with the app as the safety net; the other languages are downloaded when chosen. */
+const packs: Partial<Record<Language, Pack>> = { en };
+const PACK_LOADERS: Record<Exclude<Language, 'en'>, () => Promise<Pack>> = {
+  de: () => import('./messages.de').then((module) => module.de),
+  es: () => import('./messages.es').then((module) => module.es),
+  fr: () => import('./messages.fr').then((module) => module.fr),
+  it: () => import('./messages.it').then((module) => module.it),
+  pt: () => import('./messages.pt').then((module) => module.pt),
+};
+const packRequests = new Map<Language, Promise<boolean>>();
+
+/** Resolves to `false` when the language is not on this device and could not be downloaded. */
+export function loadLanguage(lang: Language): Promise<boolean> {
+  if (lang === 'en' || packs[lang]) return Promise.resolve(true);
+  let request = packRequests.get(lang);
+  if (!request) {
+    request = PACK_LOADERS[lang]().then(
+      (pack) => {
+        packs[lang] = pack;
+        return true;
+      },
+      () => false,
+    );
+    packRequests.set(lang, request);
+    void request.then(() => packRequests.delete(lang));
+  }
+  return request;
+}
 
 export const LANGUAGE_OPTIONS: Array<{ value: Language; label: string }> = [
   { value: 'de', label: 'Deutsch' },
@@ -25,6 +50,8 @@ export const LANGUAGE_OPTIONS: Array<{ value: Language; label: string }> = [
 ];
 
 let currentLanguage: Language = 'en';
+let requestedLanguage: Language = 'en';
+let missingLanguage: Language | null = null;
 const listeners = new Set<() => void>();
 
 export function normalizeLanguage(value: unknown): Language {
@@ -35,12 +62,36 @@ export function getLanguage(): Language {
   return currentLanguage;
 }
 
+function showLanguage(lang: Language, missing: Language | null): void {
+  if (lang === currentLanguage && missing === missingLanguage) return;
+  currentLanguage = lang;
+  missingLanguage = missing;
+  if (typeof document !== 'undefined') document.documentElement.lang = LOCALES[lang];
+  for (const listener of listeners) listener();
+}
+
+/** Switches at once when the language is on the device; otherwise as soon as it is downloaded. */
 export function setLanguage(lang: Language): void {
   const next = normalizeLanguage(lang);
-  if (next === currentLanguage) return;
-  currentLanguage = next;
-  if (typeof document !== 'undefined') document.documentElement.lang = LOCALES[next];
-  for (const listener of listeners) listener();
+  requestedLanguage = next;
+  if (packs[next]) {
+    showLanguage(next, null);
+    return;
+  }
+  void loadLanguage(next).then((loaded) => {
+    if (requestedLanguage === next) showLanguage(loaded ? next : currentLanguage, loaded ? null : next);
+  });
+}
+
+/** Language the user chose but that could not be downloaded yet. */
+export function getMissingLanguage(): Language | null {
+  return missingLanguage;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    if (missingLanguage) setLanguage(missingLanguage);
+  });
 }
 
 export function subscribeLanguage(listener: () => void): () => void {
@@ -88,14 +139,18 @@ export function detectBrowserLanguage(): Language {
 }
 
 export function translate(lang: Language, key: MessageKey, vars?: Record<string, string | number>): string {
-  const table = MESSAGES[normalizeLanguage(lang)];
-  const template = table[key] ?? en[key] ?? key;
+  const code = normalizeLanguage(lang);
+  const template = key in DATA_MESSAGES ? DATA_MESSAGES[key as DataMessageKey][code] : ((packs[code] ?? en)[key as PackKey] ?? en[key as PackKey] ?? key);
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (match, name: string) => (name in vars ? String(vars[name]) : match));
 }
 
 export function tr(key: MessageKey, vars?: Record<string, string | number>): string {
   return translate(currentLanguage, key, vars);
+}
+
+export function useMissingLanguage(): Language | null {
+  return useSyncExternalStore(subscribeLanguage, getMissingLanguage, getMissingLanguage);
 }
 
 export function useT(): (key: MessageKey, vars?: Record<string, string | number>) => string {

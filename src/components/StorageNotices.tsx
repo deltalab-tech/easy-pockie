@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useStore } from '../store';
-import { backupFileName, buildBackupSnapshot } from '../lib/backup';
+import { backupFileName, serializeBackup } from '../lib/backup';
 import { downloadText } from '../lib/download';
-import { useT } from '../lib/i18n';
+import { useMissingLanguage, useT } from '../lib/i18n';
 import { Icon } from './Icons';
+import { languageName } from './LanguageSelect';
 import { ConfirmDialog } from './Sheet';
 
 /** Storage problems the user must know about, whatever screen is open. */
@@ -11,12 +12,19 @@ export function StorageNotices() {
   const store = useStore();
   const t = useT();
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const missingLanguage = useMissingLanguage();
   const count = store.unreadableProfiles.length;
   // The export would expose data, so it waits until the app is unlocked.
   const canExport = !store.locked && !store.loggedOut && !store.needsOnboarding;
 
   return (
     <>
+      {missingLanguage && (
+        <div className="rates-alert storage-notice" role="status">
+          <Icon name="info" size={18} />
+          <span>{t('language.offline', { language: languageName(missingLanguage) })}</span>
+        </div>
+      )}
       {store.saveFailed && canExport && (
         <div className="rates-alert storage-notice" role="alert">
           <Icon name="warning" size={18} />
@@ -24,7 +32,7 @@ export function StorageNotices() {
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            onClick={() => downloadText(backupFileName(), JSON.stringify(buildBackupSnapshot(store.state), null, 2), 'application/json')}
+            onClick={async () => downloadText(backupFileName(), await serializeBackup(store.state), 'application/json')}
           >
             {t('storage.export')}
           </button>

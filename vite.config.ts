@@ -18,8 +18,15 @@ function serviceWorkerAssets(): Plugin {
       const path = 'dist/sw.js';
       const source = await readFile(path, 'utf8');
       const id = createHash('sha256').update(source + files.join()).digest('hex').slice(0, 12);
-      const list = files.map((file) => `'./${file}'`).join(', ');
-      await writeFile(path, source.replace('__BUILD_ID__', id).replace('/* __ASSETS__ */', list));
+      // Languages are left out: each device keeps only the ones it uses.
+      const languages: Record<string, string> = {};
+      const assets: string[] = [];
+      for (const file of files) {
+        const code = /\/messages\.(\w{2})-/.exec(file)?.[1];
+        if (code) languages[code] = `./${file}`;
+        else assets.push(`'./${file}'`);
+      }
+      await writeFile(path, source.replace('__BUILD_ID__', id).replace('/* __ASSETS__ */', assets.join(', ')).replace('/* __LANGUAGES__ */', JSON.stringify(languages).slice(1, -1)));
     },
   };
 }
@@ -32,5 +39,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    setupFiles: ['src/testSetup.ts'],
   },
 });

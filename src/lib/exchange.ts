@@ -78,7 +78,7 @@ export function transferAmounts(params: {
 export function hasOperationFields(record: Pick<Recurring, 'opCurrency' | 'opAmount'>): boolean {
   return (
     typeof record.opCurrency === 'string' &&
-    /^[A-Z0-9]{3,5}$/.test(record.opCurrency) &&
+    /^[A-Z0-9]{2,5}$/.test(record.opCurrency) &&
     positiveRate(record.opAmount) !== null
   );
 }
