@@ -1,5 +1,10 @@
-const CACHE = 'financas-shell-v20';
+// Both placeholders are filled in by the build (see vite.config.ts).
+const CACHE = 'easy-pockie-__BUILD_ID__';
+const ASSETS = [/* __ASSETS__ */];
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.png'];
+
+// Static files are the same for everyone, so a `Vary` header must not hide the offline copy.
+const fromCache = (request) => caches.match(request, { ignoreVary: true });
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -7,14 +12,7 @@ self.addEventListener('install', (event) => {
       .open(CACHE)
       .then(async (cache) => {
         await cache.addAll(CORE).catch(() => undefined);
-        try {
-          const response = await fetch('./index.html', { cache: 'no-store' });
-          const html = await response.text();
-          const assets = [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+)"/g)].map((match) => match[1]);
-          if (assets.length) await cache.addAll(assets).catch(() => undefined);
-        } catch {
-          return undefined;
-        }
+        await cache.addAll(ASSETS).catch(() => undefined);
       })
       .then(() => self.skipWaiting()),
   );
@@ -38,17 +36,20 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('./index.html', copy)).catch(() => undefined);
+          // An error page must never replace the offline copy of the app.
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put('./index.html', copy)).catch(() => undefined);
+          }
           return response;
         })
-        .catch(() => caches.match('./index.html'))
-        .then((cached) => cached || caches.match('./')),
+        .catch(() => fromCache('./index.html'))
+        .then((cached) => cached || fromCache('./')),
     );
     return;
   }
   event.respondWith(
-    caches.match(request).then((cached) => {
+    fromCache(request).then((cached) => {
       if (cached) return cached;
       return fetch(request).then((response) => {
         if (response.ok) {
