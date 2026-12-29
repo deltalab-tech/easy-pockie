@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppState } from '../types';
 import { createInitialState, defaultAccounts, localizeState, sampleState } from '../data/defaults';
 import { buildBackupSnapshot, restoreBackupSecrets, serializeBackup } from './backup';
-import { decryptBackup, deriveBackupKey, encryptBackup, isEncryptedBackup } from './backupCrypto';
+import { decryptBackup, deriveBackupKey, verifyBackupPassword, encryptBackup, isEncryptedBackup } from './backupCrypto';
 import { CURRENCIES } from './currencies';
 import { LANGUAGES, setLanguage, translate } from './i18n';
 import { parseStatement } from './importers';
@@ -95,6 +95,8 @@ describe('backup password', () => {
   it('accepts the same password in either accent encoding', async () => {
     const composed = await deriveBackupKey('café crème!', undefined, 1000);
     expect(await deriveBackupKey('café crème!'.normalize('NFD'), composed.salt, 1000)).toEqual(composed);
+    expect(await verifyBackupPassword('café crème!'.normalize('NFD'), composed)).toBe(true);
+    expect(await verifyBackupPassword('cafe creme!', composed)).toBe(false);
   });
 
   it('uses a strong key by default and refuses files asking for absurd work', async () => {

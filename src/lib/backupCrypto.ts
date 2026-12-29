@@ -60,6 +60,10 @@ export async function deriveBackupKey(
   return { key: toBase64(new Uint8Array(bits)), salt, iterations };
 }
 
+export async function verifyBackupPassword(password: string, saved: BackupKey): Promise<boolean> {
+  return (await deriveBackupKey(password, saved.salt, saved.iterations)).key === saved.key;
+}
+
 const importKey = (key: string, usage: 'encrypt' | 'decrypt') => crypto.subtle.importKey('raw', fromBase64(key), 'AES-GCM', false, [usage]);
 
 export async function encryptBackup(text: string, backupKey: BackupKey): Promise<string> {
