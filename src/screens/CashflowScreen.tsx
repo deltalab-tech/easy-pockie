@@ -7,7 +7,9 @@ import { formatMoney } from '../lib/currencies';
 import { useT } from '../lib/i18n';
 import { LineChart } from '../components/Charts';
 import { EntrySheet } from '../components/EntrySheet';
+import { FilterPanel } from '../components/FilterPanel';
 import { Icon } from '../components/Icons';
+import { EMPTY_FILTERS, type RecordFilters } from '../lib/filters';
 
 export function CashflowScreen({
   onEditEntry,
@@ -23,31 +25,22 @@ export function CashflowScreen({
   const { settings, accounts, categories, tags } = state;
   const [addOpen, setAddOpen] = useState(false);
   const [upcomingExpanded, setUpcomingExpanded] = useState(false);
-  const [filterAccountId, setFilterAccountId] = useState('');
-  const [filterCategoryId, setFilterCategoryId] = useState('');
-  const [filterTagId, setFilterTagId] = useState('');
-  const [filterFrom, setFilterFrom] = useState('');
-  const [filterTo, setFilterTo] = useState('');
+  const [filterValue, setFilterValue] = useState<RecordFilters<'expense' | 'income'>>(EMPTY_FILTERS);
 
   const filters = useMemo(
     () => ({
-      accountId: filterAccountId || undefined,
-      categoryId: filterCategoryId || undefined,
-      tagId: filterTagId || undefined,
-      fromDate: filterFrom || undefined,
-      toDate: filterTo || undefined,
+      type: filterValue.type === 'all' ? undefined : filterValue.type,
+      accountId: filterValue.accountId || undefined,
+      categoryId: filterValue.categoryId || undefined,
+      tagId: filterValue.tagId || undefined,
+      fromDate: filterValue.fromDate || undefined,
+      toDate: filterValue.toDate || undefined,
     }),
-    [filterAccountId, filterCategoryId, filterTagId, filterFrom, filterTo],
+    [filterValue],
   );
-  const hasFilters = Boolean(filterAccountId || filterCategoryId || filterTagId || filterFrom || filterTo);
-  const hasDateFilter = Boolean(filterFrom || filterTo);
-  const clearFilters = () => {
-    setFilterAccountId('');
-    setFilterCategoryId('');
-    setFilterTagId('');
-    setFilterFrom('');
-    setFilterTo('');
-  };
+  const hasDateFilter = Boolean(filters.fromDate || filters.toDate);
+  const partialBalance = Boolean(filters.type || filters.categoryId || filters.tagId);
+  const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
 
   const projection = useMemo(
     () => buildCashflow(state, { pastMonths: 0, futureMonths: 6, filters }),
@@ -73,65 +66,16 @@ export function CashflowScreen({
 
   const content = (
     <>
-      <section className="card cashflow-filters">
-        <div className="card-head">
-          <h2>{t('cashflow.filtersTitle')}</h2>
-          {hasFilters && (
-            <button type="button" className="link-btn" onClick={clearFilters}>
-              {t('cashflow.clearFilters')}
-            </button>
-          )}
-        </div>
-        <div className="form-row">
-          <label className="labeled-input">
-            <span>{t('cashflow.filterAccount')}</span>
-            <select className="text-input" value={filterAccountId} onChange={(event) => setFilterAccountId(event.target.value)}>
-              <option value="">{t('cashflow.filterAll')}</option>
-              {accounts
-                .filter((account) => !account.archived)
-                .map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label className="labeled-input">
-            <span>{t('cashflow.filterCategory')}</span>
-            <select className="text-input" value={filterCategoryId} onChange={(event) => setFilterCategoryId(event.target.value)}>
-              <option value="">{t('cashflow.filterAll')}</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.icon} {category.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="form-row">
-          <label className="labeled-input">
-            <span>{t('cashflow.filterTag')}</span>
-            <select className="text-input" value={filterTagId} onChange={(event) => setFilterTagId(event.target.value)}>
-              <option value="">{t('cashflow.filterAll')}</option>
-              {tags.map((tag) => (
-                <option key={tag.id} value={tag.id}>
-                  {tag.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span />
-        </div>
-        <div className="form-row">
-          <label className="labeled-input">
-            <span>{t('cashflow.filterFrom')}</span>
-            <input type="date" className="text-input" value={filterFrom} onChange={(event) => setFilterFrom(event.target.value)} />
-          </label>
-          <label className="labeled-input">
-            <span>{t('cashflow.filterTo')}</span>
-            <input type="date" className="text-input" value={filterTo} onChange={(event) => setFilterTo(event.target.value)} />
-          </label>
-        </div>
+      <section className="card">
+        <FilterPanel
+          value={filterValue}
+          onChange={setFilterValue}
+          types={['expense', 'income']}
+          accounts={activeAccounts}
+          categories={categories}
+          tags={tags}
+          hint={partialBalance ? t('filters.partialBalance') : undefined}
+        />
       </section>
 
       <section className="card cashflow-hero">

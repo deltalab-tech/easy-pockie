@@ -1,17 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Account, Category, Tag, ThemeMode } from '../types';
 import { useStore } from '../store';
 import { ACCOUNT_TYPE_KEYS } from '../data/defaults';
 import { CRYPTO_CURRENCIES, CURRENCIES, FIAT_CURRENCIES, currencyInfo, currencyName, formatMoney, formatNumber } from '../lib/currencies';
-import { accountBalances, entriesToCsv, totalBalanceMain } from '../lib/stats';
-import { downloadText } from '../lib/download';
-import { backupFileName, serializeBackup } from '../lib/backup';
+import { accountBalances, totalBalanceMain } from '../lib/stats';
 import { profileInitials } from '../lib/profiles';
 import { parseAmountInput } from '../lib/math';
-import { todayISO } from '../lib/date';
 import { getLocale, useT } from '../lib/i18n';
 import { LanguageSelect } from '../components/LanguageSelect';
-import { BackupPasswordSettings } from '../components/BackupPassword';
+import { BackupPanel } from '../components/BackupPanel';
+import { SectionTabs } from '../components/SectionTabs';
 import { Icon } from '../components/Icons';
 import { ConfirmDialog } from '../components/Sheet';
 import { AccountSheet, CategorySheet, TagSheet } from '../components/ManageSheets';
@@ -22,7 +20,7 @@ import { AppLockCard } from '../components/AppLockCard';
 import { BtcDisplayToggle } from '../components/BtcDisplayToggle';
 import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 
-type Section = 'accounts' | 'categories' | 'imports' | 'ai' | 'profile' | 'settings';
+type Section = 'accounts' | 'categories' | 'imports' | 'backup' | 'ai' | 'profile' | 'settings';
 type CategoryTab = 'expense' | 'income' | 'tags';
 
 function formatRateText(rate: number): string {
@@ -83,43 +81,7 @@ export function More({ notify }: { notify: (message: string) => void }) {
   const [editingTag, setEditingTag] = useState<Tag | null>(null);
 
   const [confirmMainCurrency, setConfirmMainCurrency] = useState<string | null>(null);
-  const [pendingImport, setPendingImport] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState<'sample' | null>(null);
-  const [confirmPullDrive, setConfirmPullDrive] = useState(false);
-  const [confirmDeleteDrive, setConfirmDeleteDrive] = useState(false);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const tabsRef = useRef<HTMLDivElement | null>(null);
-  const [tabScroll, setTabScroll] = useState({ overflow: false, left: false, right: false });
-
-  const updateTabScroll = useCallback(() => {
-    const el = tabsRef.current;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    const overflow = max > 2;
-    const left = overflow && el.scrollLeft > 2;
-    const right = overflow && el.scrollLeft < max - 2;
-    setTabScroll((prev) => (prev.overflow === overflow && prev.left === left && prev.right === right ? prev : { overflow, left, right }));
-  }, []);
-
-  useEffect(() => {
-    updateTabScroll();
-    const el = tabsRef.current;
-    if (!el) return;
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateTabScroll) : null;
-    observer?.observe(el);
-    window.addEventListener('resize', updateTabScroll);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', updateTabScroll);
-    };
-  }, [updateTabScroll, settings.language]);
-
-  const scrollTabs = (direction: -1 | 1) => {
-    const el = tabsRef.current;
-    if (!el) return;
-    el.scrollBy({ left: direction * Math.max(120, el.clientWidth * 0.6), behavior: 'smooth' });
-  };
 
   const displayName = settings.userName.trim() || t('users.unnamed');
 
@@ -135,66 +97,11 @@ export function More({ notify }: { notify: (message: string) => void }) {
 
   const tagUsage = (tagId: string) => entries.filter((entry) => entry.tags.includes(tagId)).length;
 
-  const handleExportJson = async () => {
-    try {
-      downloadText(backupFileName(), await serializeBackup(state), 'application/json');
-      notify(t('notify.backupExported'));
-    } catch (error) {
-      notify(error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  const handleExportCsv = () => {
-    downloadText(`financas-lancamentos-${todayISO()}.csv`, entriesToCsv(state), 'text/csv;charset=utf-8');
-    notify(t('notify.csvExported'));
-  };
-
-  const handleImportFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      setPendingImport(typeof reader.result === 'string' ? reader.result : null);
-    };
-    reader.onerror = () => notify(t('notify.readError'));
-    reader.readAsText(file);
-  };
-
   const handleToggleCurrency = (code: string) => {
     if (code === settings.mainCurrency) return;
     const next = settings.enabledCurrencies.includes(code) ? settings.enabledCurrencies.filter((item) => item !== code) : [...settings.enabledCurrencies, code];
     store.setEnabledCurrencies(next);
   };
-
-  const handleConnectDrive = async () => {
-    const result = await store.connectDrive();
-    if (result.ok) notify(t('drive.connected'));
-    else if (result.error) notify(result.error);
-  };
-
-  const handlePushDrive = async () => {
-    const result = await store.pushDrive();
-    if (result.ok) notify(t('drive.pushDone'));
-    else if (result.error) notify(result.error);
-  };
-
-  const handlePullDrive = async () => {
-    setConfirmPullDrive(false);
-    const result = await store.pullDrive();
-    if (result.ok) notify(t('drive.pullDone'));
-    else if (result.error) notify(result.error);
-  };
-
-  const handleDeleteDriveBackup = async () => {
-    setConfirmDeleteDrive(false);
-    const result = await store.deleteDriveBackup();
-    if (result.ok) notify(t('drive.deleteDone'));
-    else if (result.error) notify(result.error);
-  };
-
-  const drive = store.drive;
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const lastSyncedLabel = settings.driveLastSyncedAt
-    ? t('drive.lastSync', { date: new Date(settings.driveLastSyncedAt).toLocaleString(getLocale()) })
-    : t('drive.neverSynced');
 
   return (
     <div className="screen">
@@ -210,52 +117,20 @@ export function More({ notify }: { notify: (message: string) => void }) {
         )}
       </header>
 
-      <div className="section-tabs-wrap">
-        {tabScroll.overflow && (
-          <button
-            type="button"
-            className="section-tabs-arrow"
-            onClick={() => scrollTabs(-1)}
-            disabled={!tabScroll.left}
-            aria-label={t('more.scrollTabsLeft')}
-            title={t('more.scrollTabsLeft')}
-          >
-            <Icon name="left" size={16} />
-          </button>
-        )}
-        <div ref={tabsRef} className="segmented section-tabs" role="tablist" aria-label={t('more.sectionsAria')} onScroll={updateTabScroll}>
-          <button type="button" role="tab" aria-selected={section === 'accounts'} className={section === 'accounts' ? 'active' : ''} onClick={() => setSection('accounts')}>
-            <Icon name="wallet" size={18} /> {t('more.accounts')}
-          </button>
-          <button type="button" role="tab" aria-selected={section === 'categories'} className={section === 'categories' ? 'active' : ''} onClick={() => setSection('categories')}>
-            <Icon name="tag" size={18} /> {t('more.categories')}
-          </button>
-          <button type="button" role="tab" aria-selected={section === 'imports'} className={section === 'imports' ? 'active' : ''} onClick={() => setSection('imports')}>
-            <Icon name="bank" size={18} /> {t('more.imports')}
-          </button>
-          <button type="button" role="tab" aria-selected={section === 'ai'} className={section === 'ai' ? 'active' : ''} onClick={() => setSection('ai')}>
-            <Icon name="sparkles" size={18} /> {t('more.ai')}
-          </button>
-          <button type="button" role="tab" aria-selected={section === 'profile'} className={section === 'profile' ? 'active' : ''} onClick={() => setSection('profile')}>
-            <Icon name="user" size={18} /> {t('more.profile')}
-          </button>
-          <button type="button" role="tab" aria-selected={section === 'settings'} className={section === 'settings' ? 'active' : ''} onClick={() => setSection('settings')}>
-            <Icon name="settings" size={18} /> {t('more.settings')}
-          </button>
-        </div>
-        {tabScroll.overflow && (
-          <button
-            type="button"
-            className="section-tabs-arrow"
-            onClick={() => scrollTabs(1)}
-            disabled={!tabScroll.right}
-            aria-label={t('more.scrollTabsRight')}
-            title={t('more.scrollTabsRight')}
-          >
-            <Icon name="right" size={16} />
-          </button>
-        )}
-      </div>
+      <SectionTabs
+        ariaLabel={t('more.sectionsAria')}
+        active={section}
+        onSelect={setSection}
+        tabs={[
+          { id: 'accounts', label: t('more.accounts'), icon: 'wallet' },
+          { id: 'categories', label: t('more.categories'), icon: 'tag' },
+          { id: 'imports', label: t('more.imports'), icon: 'bank' },
+          { id: 'backup', label: t('more.backup'), icon: 'cloud' },
+          { id: 'ai', label: t('more.ai'), icon: 'sparkles' },
+          { id: 'profile', label: t('more.profile'), icon: 'user' },
+          { id: 'settings', label: t('more.settings'), icon: 'settings' },
+        ]}
+      />
 
       {section === 'accounts' && (
         <>
@@ -458,6 +333,8 @@ export function More({ notify }: { notify: (message: string) => void }) {
       )}
 
       {section === 'imports' && <ImportsPanel notify={notify} />}
+
+      {section === 'backup' && <BackupPanel notify={notify} />}
 
       {section === 'ai' && <AiPanel notify={notify} />}
 
@@ -681,141 +558,6 @@ export function More({ notify }: { notify: (message: string) => void }) {
             </div>
           </section>
 
-          <section className="card">
-            <div className="card-head">
-              <h2>{t('more.dataBackup')}</h2>
-            </div>
-            <div className="data-actions">
-              <button type="button" className="btn btn-ghost" onClick={handleExportJson}>
-                <Icon name="download" size={18} /> {t('more.exportJson')}
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={() => fileInputRef.current?.click()}>
-                <Icon name="upload" size={18} /> {t('more.importJson')}
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={handleExportCsv}>
-                <Icon name="download" size={18} /> {t('more.exportCsv')}
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset('sample')}>
-                <Icon name="sparkles" size={18} /> {t('more.loadSample')}
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json,.json"
-                className="sr-only"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (file) handleImportFile(file);
-                  event.target.value = '';
-                }}
-              />
-            </div>
-            <label className="toggle-row">
-              <span>
-                <strong>{t('more.includeAiKeys')}</strong>
-                <small>{t('more.includeAiKeysHint')}</small>
-              </span>
-              <input
-                type="checkbox"
-                checked={settings.backupIncludeAiKeys}
-                onChange={(event) => store.updateSettings({ backupIncludeAiKeys: event.target.checked })}
-              />
-            </label>
-            <BackupPasswordSettings notify={notify} />
-            <p className="hint-line">
-              <Icon name="info" size={14} /> {t('more.dataHint')}
-            </p>
-          </section>
-
-          <section className="card">
-            <div className="card-head">
-              <h2>{t('drive.title')}</h2>
-            </div>
-            <label className="labeled-input">
-              <span>{t('drive.clientIdLabel')}</span>
-              <input
-                className="text-input"
-                value={settings.driveClientId}
-                onChange={(event) => store.updateSettings({ driveClientId: event.target.value })}
-                placeholder={t('drive.clientIdPlaceholder')}
-                maxLength={200}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            <p className="hint-line">{t('drive.clientIdHint', { origin })}</p>
-            <p className="hint-line">
-              <Icon name="info" size={14} /> {t('drive.originNote')}
-            </p>
-            <p className="hint-line">
-              <Icon name="info" size={14} /> {t('drive.sessionHint')}
-            </p>
-            <p className="hint-line hint-warning">
-              <Icon name="warning" size={14} /> {t('drive.accessBlockedHint')}
-            </p>
-
-            <div className="subsection">
-              <p className={`hint-banner ${drive.connected ? '' : 'warning'}`}>
-                <Icon name={drive.connected ? 'cloud' : 'info'} size={16} />
-                {drive.connected
-                  ? t('drive.connectedAs', { email: drive.email ?? 'Google' })
-                  : !drive.connected && drive.needsReconnect
-                    ? drive.email
-                      ? t('drive.expiredAs', { email: drive.email })
-                      : t('drive.needsReconnect')
-                    : t('drive.notConnected')}
-              </p>
-              <div className="data-actions">
-                {!drive.connected ? (
-                  <>
-                    <button type="button" className="btn btn-primary" onClick={handleConnectDrive} disabled={drive.connecting}>
-                      <Icon name="cloud" size={18} />{' '}
-                      {drive.connecting ? t('drive.connecting') : drive.needsReconnect ? t('drive.reconnect') : t('drive.connect')}
-                    </button>
-                    {drive.needsReconnect && (
-                      <button type="button" className="btn btn-danger-ghost" onClick={() => store.disconnectDrive()}>
-                        <Icon name="close" size={18} /> {t('drive.disconnect')}
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className="btn btn-danger" onClick={() => setConfirmDeleteDrive(true)} disabled={drive.syncing}>
-                      <Icon name="trash" size={18} /> {t('drive.deleteBackup')}
-                    </button>
-                    <button type="button" className="btn btn-ghost" onClick={handlePushDrive} disabled={drive.syncing}>
-                      <Icon name="upload" size={18} /> {t('drive.push')}
-                    </button>
-                    <button type="button" className="btn btn-ghost" onClick={() => setConfirmPullDrive(true)} disabled={drive.syncing}>
-                      <Icon name="download" size={18} /> {t('drive.pull')}
-                    </button>
-                    <button type="button" className="btn btn-danger-ghost" onClick={() => store.disconnectDrive()}>
-                      <Icon name="close" size={18} /> {t('drive.disconnect')}
-                    </button>
-                  </>
-                )}
-              </div>
-              {drive.syncing && (
-                <p className="hint-line">
-                  <Icon name="repeat" size={14} /> {t('drive.syncing')}
-                </p>
-              )}
-              <small className="muted small">{lastSyncedLabel}</small>
-            </div>
-
-            <label className="toggle-row">
-              <span>
-                <strong>{t('drive.autoSync')}</strong>
-                <small>{t('drive.autoSyncHint')}</small>
-              </span>
-              <input
-                type="checkbox"
-                checked={settings.driveAutoSync}
-                onChange={(event) => store.updateSettings({ driveAutoSync: event.target.checked })}
-              />
-            </label>
-          </section>
-
           <section className="card about-card">
             <div className="card-head">
               <h2>{t('more.about')}</h2>
@@ -860,61 +602,6 @@ export function More({ notify }: { notify: (message: string) => void }) {
           setConfirmMainCurrency(null);
         }}
         onCancel={() => setConfirmMainCurrency(null)}
-      />
-
-      <ConfirmDialog
-        open={pendingImport !== null}
-        title={t('more.importTitle')}
-        message={t('more.importMessage')}
-        confirmLabel={t('more.importConfirm')}
-        danger
-        onConfirm={async () => {
-          setPendingImport(null);
-          if (pendingImport === null) return;
-          const result = await store.importState(pendingImport);
-          if (result.ok) notify(t('notify.backupImported'));
-          else if (result.error) notify(result.error);
-        }}
-        onCancel={() => setPendingImport(null)}
-      />
-
-      <ConfirmDialog
-        open={confirmReset !== null}
-        title={t('more.resetSampleTitle')}
-        message={t('more.resetSampleMessage')}
-        confirmLabel={t('more.resetSampleConfirm')}
-        onConfirm={() => {
-          if (confirmReset) {
-            store.resetAll(true);
-            notify(t('notify.sampleLoaded'));
-          }
-          setConfirmReset(null);
-        }}
-        onCancel={() => setConfirmReset(null)}
-      />
-
-      <ConfirmDialog
-        open={confirmPullDrive}
-        title={t('drive.pullTitle')}
-        message={t('drive.pullMessage')}
-        confirmLabel={t('drive.pullConfirm')}
-        danger
-        onConfirm={() => {
-          void handlePullDrive();
-        }}
-        onCancel={() => setConfirmPullDrive(false)}
-      />
-
-      <ConfirmDialog
-        open={confirmDeleteDrive}
-        title={t('drive.deleteTitle')}
-        message={t('drive.deleteMessage')}
-        confirmLabel={t('drive.deleteConfirm')}
-        danger
-        onConfirm={() => {
-          void handleDeleteDriveBackup();
-        }}
-        onCancel={() => setConfirmDeleteDrive(false)}
       />
 
       <ConfirmDialog

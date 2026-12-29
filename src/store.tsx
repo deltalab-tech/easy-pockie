@@ -126,6 +126,8 @@ export interface StoreValue {
   pullDrive: () => Promise<ActionResult>;
   deleteDriveBackup: () => Promise<ActionResult>;
   clearDriveCompare: () => void;
+  /** Closes the comparison without syncing and pauses automatic uploads. */
+  ignoreDriveCompare: () => void;
   setState: (updater: (prev: AppState) => AppState) => void;
   completeOnboarding: (options: { userName: string; mainCurrency: string; sample: boolean; language?: Language }) => void;
   /** The entry changes below resolve to `false` when the user declines updating a closed card bill. */
@@ -197,6 +199,7 @@ function stateSignature(state: AppState | null): string {
       appLockCredentialId: '',
       appLockAutoLockMs: 0,
       driveReconnectNoticeDismissed: false,
+      driveSyncPaused: false,
       hideValuesByDefault: true,
       dataUpdatedAt: null,
     },
@@ -702,8 +705,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         profile.id === userId
           ? {
               ...profile,
-              state: { ...profile.state, settings: { ...profile.state.settings, driveLastSyncedAt: now, driveRemoteModifiedAt: remoteModifiedAt } },
+              state: { ...profile.state, settings: { ...profile.state.settings, driveLastSyncedAt: now, driveRemoteModifiedAt: remoteModifiedAt, driveSyncPaused: false } },
             }
+          : profile,
+      ),
+    );
+  }, []);
+
+  const setDriveSyncPaused = useCallback((paused: boolean) => {
+    const userId = activeUserIdRef.current;
+    setProfiles((prev) =>
+      prev.map((profile) =>
+        profile.id === userId && profile.state.settings.driveSyncPaused !== paused
+          ? { ...profile, state: { ...profile.state, settings: { ...profile.state.settings, driveSyncPaused: paused } } }
           : profile,
       ),
     );
@@ -843,7 +857,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated || !state.settings.onboarded || creatingNewUser) return;
     if (!activeUserId || !driveToken) return;
-    if (!state.settings.driveAutoSync || driveCompare) return;
+    if (!state.settings.driveAutoSync || state.settings.driveSyncPaused || driveCompare) return;
     const signature = stateSignature(state);
     if (lastSyncedSignatureRef.current === null) {
       const { dataUpdatedAt, driveLastSyncedAt } = state.settings;
@@ -1070,6 +1084,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             setDriveCompare(compare);
           } else {
             clearDriveCompare();
+            setDriveSyncPaused(false);
           }
           return { ok: true };
         } catch (error) {
@@ -1079,7 +1094,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       },
       clearDriveCompare,
+      ignoreDriveCompare: () => {
+        clearDriveCompare();
+        setDriveSyncPaused(true);
+      },
       disconnectDrive: () => {
+        setDriveSyncPaused(false);
         const userId = driveUserIdRef.current ?? activeUserIdRef.current;
         const token = driveTokenRef.current;
         if (token) revokeDriveToken(token.accessToken);
@@ -1169,6 +1189,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           );
           // From now on this device protects the shared backup with the same password.
           if (opened.key) restored.settings.backupKey = opened.key;
+          restored.settings.driveSyncPaused = false;
           const localized = localizeState(restored, restored.settings.language);
           lastSyncedSignatureRef.current = stateSignature(localized);
           clearDriveCompare();
@@ -1200,7 +1221,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             setProfiles((prev) =>
               prev.map((profile) =>
                 profile.id === targetId
-                  ? { ...profile, state: { ...profile.state, settings: { ...profile.state.settings, driveLastSyncedAt: null, driveRemoteModifiedAt: null } } }
+                  ? { ...profile, state: { ...profile.state, settings: { ...profile.state.settings, driveLastSyncedAt: null, driveRemoteModifiedAt: null, driveSyncPaused: false } } }
                   : profile,
               ),
             );
@@ -1550,6 +1571,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     driveNeedsReconnect,
     driveCompare,
     clearDriveCompare,
+    setDriveSyncPaused,
     ratesLoading,
     ratesError,
     refreshRates,

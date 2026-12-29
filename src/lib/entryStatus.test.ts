@@ -49,6 +49,7 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     appLockAutoLockMs: 60000,
     hideValuesByDefault: true,
     driveReconnectNoticeDismissed: false,
+    driveSyncPaused: false,
     dataUpdatedAt: null,
     ...overrides,
   };

@@ -187,6 +187,8 @@ export interface Settings {
   appLockAutoLockMs: number;
   hideValuesByDefault: boolean;
   driveReconnectNoticeDismissed: boolean;
+  /** The user closed the version comparison: no automatic upload until they send or receive the backup. */
+  driveSyncPaused: boolean;
   dataUpdatedAt: number | null;
 }
 

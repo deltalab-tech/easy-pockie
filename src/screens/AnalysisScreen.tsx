@@ -1,11 +1,12 @@
 import type { Entry } from '../types';
 import { useT } from '../lib/i18n';
+import { AccountsAnalysisScreen } from './AccountsAnalysisScreen';
 import { ChartsScreen } from './ChartsScreen';
 import { CashflowScreen } from './CashflowScreen';
+import { SectionTabs } from '../components/SectionTabs';
 import { ValuesVisibilityButton } from '../components/ValuesVisibility';
-import { Icon } from '../components/Icons';
 
-export type AnalysisSection = 'charts' | 'cashflow';
+export type AnalysisSection = 'charts' | 'cashflow' | 'accounts';
 
 export function AnalysisScreen({
   section,
@@ -33,34 +34,20 @@ export function AnalysisScreen({
         <ValuesVisibilityButton />
       </header>
 
-      <div className="section-tabs-wrap">
-        <div className="segmented section-tabs" role="tablist" aria-label={t('analysis.sectionsAria')}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'charts'}
-            className={section === 'charts' ? 'active' : ''}
-            onClick={() => onChangeSection('charts')}
-          >
-            <Icon name="chart" size={18} /> {t('charts.title')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'cashflow'}
-            className={section === 'cashflow' ? 'active' : ''}
-            onClick={() => onChangeSection('cashflow')}
-          >
-            <Icon name="lineChart" size={18} /> {t('cashflow.title')}
-          </button>
-        </div>
-      </div>
+      <SectionTabs
+        ariaLabel={t('analysis.sectionsAria')}
+        active={section}
+        onSelect={onChangeSection}
+        tabs={[
+          { id: 'charts', label: t('charts.title'), icon: 'chart' },
+          { id: 'cashflow', label: t('cashflow.title'), icon: 'lineChart' },
+          { id: 'accounts', label: t('more.accounts'), icon: 'wallet' },
+        ]}
+      />
 
-      {section === 'charts' ? (
-        <ChartsScreen embedded monthKey={monthKey} setMonthKey={setMonthKey} />
-      ) : (
-        <CashflowScreen embedded onEditEntry={onEditEntry} notify={notify} />
-      )}
+      {section === 'charts' && <ChartsScreen embedded monthKey={monthKey} setMonthKey={setMonthKey} />}
+      {section === 'cashflow' && <CashflowScreen embedded onEditEntry={onEditEntry} notify={notify} />}
+      {section === 'accounts' && <AccountsAnalysisScreen monthKey={monthKey} setMonthKey={setMonthKey} />}
     </div>
   );
 }

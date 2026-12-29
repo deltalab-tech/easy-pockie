@@ -3022,8 +3022,9 @@ select.text-input {
 }
 
 .section-tabs button {
-  flex: 0 0 auto;
-  padding: 8px 11px;
+  flex: 1 0 0;
+  min-width: max-content;
+  padding: 8px;
   font-size: 12px;
 }
 
@@ -4854,8 +4855,128 @@ button.cf-upcoming-row:active {
   white-space: nowrap;
 }
 
-.cashflow-filters .form-row + .form-row {
-  margin-top: 8px;
+.filter-panel,
+.filter-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.filter-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.filter-toggle {
+  flex: 1;
+  min-width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.filter-chevron {
+  display: inline-flex;
+  color: var(--accent);
+  transition: transform 0.15s ease;
+}
+
+.filter-chevron.open {
+  transform: rotate(180deg);
+}
+
+.filter-panel .hint-line {
+  margin: 0;
+}
+
+.search-term {
+  max-width: 100%;
+  color: var(--accent);
+}
+
+.search-term span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.account-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--text);
+}
+
+.account-bar-row.active {
+  background: var(--surface-2);
+}
+
+.account-bar-head,
+.account-bar-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.account-bar-head {
+  font-size: 13px;
+}
+
+.account-bar-head strong:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-bar-head strong:last-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-bar-foot {
+  font-size: 11px;
+  color: var(--text-soft);
+}
+
+.account-statement {
+  margin: 12px 0 8px;
+}
+
+.account-statement div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  font-size: 13px;
+  border-bottom: 1px solid var(--border);
+}
+
+.account-statement .total {
+  border-bottom: 0;
+  font-weight: 700;
+}
+
+.account-statement dd {
+  margin: 0;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .money-field-sign {

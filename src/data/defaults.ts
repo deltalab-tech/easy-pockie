@@ -194,6 +194,7 @@ export function DEFAULT_SETTINGS(mainCurrency = 'USD', lang: Language = getLangu
     appLockAutoLockMs: AUTO_LOCK_DELAY_MS,
     hideValuesByDefault: true,
     driveReconnectNoticeDismissed: false,
+    driveSyncPaused: false,
     dataUpdatedAt: null,
   };
 }

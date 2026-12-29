@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
-import type { Entry, EntryType } from '../types';
+import type { Entry } from '../types';
 import { useStore } from '../store';
 import { buildLookup, EntryRow } from '../components/EntryList';
 import { EntrySheet } from '../components/EntrySheet';
+import { FilterPanel } from '../components/FilterPanel';
+import { SearchTerms } from '../components/SearchTerms';
 import { EntryCalendar } from '../components/EntryCalendar';
 import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 import { Icon } from '../components/Icons';
@@ -10,16 +12,8 @@ import { currentMonthKey, formatDateShort, formatDayLabel, monthLabel, todayISO 
 import { formatMoney } from '../lib/currencies';
 import { entryMainAmount } from '../lib/budgets';
 import { isRealizedEntry } from '../lib/entryStatus';
+import { EMPTY_FILTERS, activeFilterCount, matchesFilters, matchesSearch, type RecordFilters } from '../lib/filters';
 import { useT } from '../lib/i18n';
-
-function normalize(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-}
-
-type TypeFilter = 'all' | EntryType;
 
 export function Entries({
   month,
@@ -36,7 +30,8 @@ export function Entries({
   const t = useT();
   const { accounts, categories, tags, entries, settings } = state;
   const [query, setQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [terms, setTerms] = useState<string[]>([]);
+  const [filters, setFilters] = useState<RecordFilters>(EMPTY_FILTERS);
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [calMonth, setCalMonth] = useState(() => (month !== 'all' ? month : currentMonthKey()));
   const [selectedDate, setSelectedDate] = useState(() => todayISO());
@@ -51,20 +46,25 @@ export function Entries({
   }, [entries, month]);
 
   const matching = useMemo(() => {
-    const q = normalize(query.trim());
+    const searched = [...terms, query];
     return entries
       .filter((entry) => {
-        if (typeFilter !== 'all' && entry.type !== typeFilter) return false;
-        if (!q) return true;
-        const category = entry.categoryId ? lookup.categories.get(entry.categoryId) : undefined;
-        const account = lookup.accounts.get(entry.accountId);
-        const toAccount = entry.toAccountId ? lookup.accounts.get(entry.toAccountId) : undefined;
-        const tagNames = entry.tags.map((id) => lookup.tags.get(id)?.name ?? '').join(' ');
-        const haystack = normalize([entry.description, category?.name ?? '', account?.name ?? '', toAccount?.name ?? '', tagNames, entry.location ?? ''].join(' '));
-        return haystack.includes(q);
+        if (!matchesFilters(entry, filters)) return false;
+        const accountName = (id?: string) => (id ? (lookup.accounts.get(id)?.name ?? '') : '');
+        return matchesSearch(
+          [
+            entry.description,
+            entry.categoryId ? (lookup.categories.get(entry.categoryId)?.name ?? '') : '',
+            accountName(entry.accountId),
+            accountName(entry.toAccountId),
+            entry.location ?? '',
+            ...entry.tags.map((id) => lookup.tags.get(id)?.name ?? ''),
+          ],
+          searched,
+        );
       })
       .sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : b.date.localeCompare(a.date)));
-  }, [entries, typeFilter, query, lookup]);
+  }, [entries, filters, terms, query, lookup]);
 
   const filtered = useMemo(() => (month === 'all' ? matching : matching.filter((entry) => entry.date.slice(0, 7) === month)), [matching, month]);
   const calendarEntries = useMemo(() => matching.filter((entry) => entry.date.slice(0, 7) === calMonth), [matching, calMonth]);
@@ -131,12 +131,21 @@ export function Entries({
     return options;
   }, [months, t]);
 
-  const filterOptions: Array<{ value: TypeFilter; label: string }> = [
-    { value: 'all', label: t('filter.all') },
-    { value: 'expense', label: t('filter.expenses') },
-    { value: 'income', label: t('filter.incomes') },
-    { value: 'transfer', label: t('filter.transfers') },
-  ];
+  const hasFilters = Boolean(query.trim()) || terms.length > 0 || activeFilterCount(filters) > 0;
+
+  // A date range and the month selector would narrow each other down to nothing, so only one is used at a time.
+  const changeFilters = (next: RecordFilters) => {
+    setFilters(next);
+    const hadRange = Boolean(filters.fromDate || filters.toDate);
+    const hasRange = Boolean(next.fromDate || next.toDate);
+    if (hasRange && !hadRange) setMonth('all');
+    else if (hadRange && !hasRange) setMonth(currentMonthKey());
+  };
+
+  const changeMonth = (next: string) => {
+    setMonth(next);
+    if (next !== 'all') setFilters((prev) => ({ ...prev, fromDate: '', toDate: '' }));
+  };
 
   return (
     <div className="screen">
@@ -165,33 +174,33 @@ export function Entries({
       </div>
 
       <div className="filters-card">
-        <div className="search-field">
-          <Icon name="search" size={18} />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('entries.searchPlaceholder')} aria-label={t('entries.searchAria')} />
-          {query && (
-            <button type="button" className="icon-btn small" onClick={() => setQuery('')} aria-label={t('entries.clearSearch')}>
-              <Icon name="close" size={16} />
-            </button>
-          )}
-        </div>
-        <div className="filter-row">
-          <div className="chip-scroll">
-            {filterOptions.map((option) => (
-              <button key={option.value} type="button" className={`field-chip ${typeFilter === option.value ? 'accent' : ''}`} onClick={() => setTypeFilter(option.value)}>
-                {option.label}
-              </button>
-            ))}
-          </div>
-          {view === 'list' && (
-            <select className="text-input select-compact" value={month} onChange={(event) => setMonth(event.target.value)} aria-label={t('entries.filterMonthAria')}>
-              {monthOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+        <SearchTerms
+          terms={terms}
+          text={query}
+          onChange={(nextTerms, nextText) => {
+            setTerms(nextTerms);
+            setQuery(nextText);
+          }}
+        />
+        <FilterPanel
+          value={filters}
+          onChange={changeFilters}
+          types={['expense', 'income', 'transfer']}
+          accounts={accounts}
+          categories={categories}
+          tags={tags}
+          aside={
+            view === 'list' && (
+              <select className="text-input select-compact" value={month} onChange={(event) => changeMonth(event.target.value)} aria-label={t('entries.filterMonthAria')}>
+                {monthOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            )
+          }
+        />
         {totalsSource.length > 0 && (
           <div className="filter-totals">
             <span className="income-text">{t('entries.incomeTotal', { amount: formatMoney(totals.income, settings.mainCurrency) })}</span>
@@ -235,7 +244,7 @@ export function Entries({
       ) : groups.length === 0 ? (
         <div className="empty-state card">
           <span className="empty-emoji">🔍</span>
-          <p>{query || typeFilter !== 'all' ? t('entries.noResultsFiltered') : t('entries.noResultsPeriod')}</p>
+          <p>{hasFilters ? t('entries.noResultsFiltered') : t('entries.noResultsPeriod')}</p>
           <button type="button" className="btn btn-primary" onClick={openNew}>
             <Icon name="plus" size={18} /> {t('dashboard.addEntry')}
           </button>

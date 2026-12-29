@@ -18,13 +18,16 @@ import { InvoicePrompt } from './components/InvoicePrompt';
 import { StorageNotices } from './components/StorageNotices';
 import { ValuesVisibilityProvider } from './components/ValuesVisibility';
 import { Icon, type IconName } from './components/Icons';
+import type { AnalysisSection } from './screens/AnalysisScreen';
 
 const Onboarding = lazy(() => import('./screens/Onboarding').then((module) => ({ default: module.Onboarding })));
 const Planning = lazy(() => import('./screens/Planning').then((module) => ({ default: module.Planning })));
 const AnalysisScreen = lazy(() => import('./screens/AnalysisScreen').then((module) => ({ default: module.AnalysisScreen })));
 const More = lazy(() => import('./screens/More').then((module) => ({ default: module.More })));
 
-export type TabId = 'dashboard' | 'entries' | 'planning' | 'charts' | 'cashflow' | 'more';
+export type TabId = 'dashboard' | 'entries' | 'planning' | 'charts' | 'cashflow' | 'accounts' | 'more';
+
+const isAnalysis = (tab: TabId): tab is AnalysisSection => tab === 'charts' || tab === 'cashflow' || tab === 'accounts';
 
 const NAV_ITEMS: Array<{ id: TabId; labelKey: MessageKey; icon: IconName }> = [
   { id: 'dashboard', labelKey: 'nav.dashboard', icon: 'home' },
@@ -182,6 +185,11 @@ function MainApp() {
     else if (result.error) notify(result.error);
   };
 
+  const handleDriveCompareIgnore = () => {
+    store.ignoreDriveCompare();
+    notify(t('drive.compareIgnored'));
+  };
+
   const formatCompareTime = (timestamp: number | null): string =>
     timestamp ? new Date(timestamp).toLocaleString(getLocale()) : t('drive.compareUnknownTime');
   const driveCompare = store.drive.compare;
@@ -211,7 +219,7 @@ function MainApp() {
           </button>
         </div>
       )}
-      <main className="app-main" key={tab === 'entries' ? 'entries' : tab === 'charts' || tab === 'cashflow' ? 'analysis' : tab}>
+      <main className="app-main" key={isAnalysis(tab) ? 'analysis' : tab}>
         <Suspense fallback={null}>
         {tab === 'dashboard' && (
           <Dashboard
@@ -224,9 +232,9 @@ function MainApp() {
         )}
         {tab === 'entries' && <Entries month={entriesMonth} setMonth={setEntriesMonth} onEditEntry={openEditEntry} notify={notify} />}
         {tab === 'planning' && <Planning monthKey={monthKey} setMonthKey={setMonthKey} notify={notify} />}
-        {(tab === 'charts' || tab === 'cashflow') && (
+        {isAnalysis(tab) && (
           <AnalysisScreen
-            section={tab === 'cashflow' ? 'cashflow' : 'charts'}
+            section={tab}
             onChangeSection={(section) => setTab(section)}
             monthKey={monthKey}
             setMonthKey={setMonthKey}
@@ -251,9 +259,9 @@ function MainApp() {
           <button
             key={item.id}
             type="button"
-            className={`nav-item ${tab === item.id || (item.id === 'charts' && tab === 'cashflow') ? 'active' : ''}`}
+            className={`nav-item ${tab === item.id || (item.id === 'charts' && isAnalysis(tab)) ? 'active' : ''}`}
             onClick={() => setTab(item.id)}
-            aria-current={tab === item.id || (item.id === 'charts' && tab === 'cashflow') ? 'page' : undefined}
+            aria-current={tab === item.id || (item.id === 'charts' && isAnalysis(tab)) ? 'page' : undefined}
           >
             <Icon name={item.icon} size={22} />
             <span>{t(item.labelKey)}</span>
@@ -320,6 +328,10 @@ function MainApp() {
                 onClick={() => void handleDriveComparePull()}
               >
                 <strong>{t('drive.compareReceive')}</strong>
+              </button>
+              <button type="button" className="btn btn-ghost choice-option" onClick={handleDriveCompareIgnore}>
+                <strong>{t('drive.compareIgnore')}</strong>
+                <small>{t('drive.compareIgnoreHint')}</small>
               </button>
             </div>
           </section>

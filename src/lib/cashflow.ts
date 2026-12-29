@@ -42,6 +42,8 @@ export interface CashflowResult {
 }
 
 export interface CashflowFilters {
+  /** With an account selected, transfers count as money in or out of it. */
+  type?: 'income' | 'expense';
   accountId?: string;
   categoryId?: string;
   tagId?: string;
@@ -180,6 +182,7 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
   for (const entry of state.entries) {
     const flow = flowType(entry, filters.accountId);
     if (!flow || !activeIds.has(filters.accountId ?? entry.accountId)) continue;
+    if (filters.type && flow !== filters.type) continue;
     if (!matchesEntryFilters(entry)) continue;
     const status = entryStatus(entry);
     if (status === 'not_done') continue;
@@ -218,6 +221,7 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
   for (const rec of state.recurring) {
     const flow = flowType(rec, filters.accountId);
     if (!rec.active || !flow || !activeIds.has(filters.accountId ?? rec.accountId)) continue;
+    if (filters.type && flow !== filters.type) continue;
     if (!matchesRecurringFilters(rec)) continue;
     const value = rec.amount * (rates[rec.currency] ?? 1);
     const occurrences = recurringItems(rec, today, scanEnd, roundAmount(value, mainCurrency), 2000, flow);

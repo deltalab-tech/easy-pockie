@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import type { Entry, EntryStatus, EntryType, FeeMode, Receipt, ReceiptItem, RepeatFrequency, Recurring } from '../types';
+import type { Account, Entry, EntryStatus, EntryType, FeeMode, Receipt, ReceiptItem, RepeatFrequency, Recurring } from '../types';
 import { useStore } from '../store';
 import { COLORS } from '../data/defaults';
 import {
@@ -17,8 +17,8 @@ import { addDays, addMonthsClamped, formatDateShort, todayISO } from '../lib/dat
 import { CURRENCIES, currencyInfo, currencyName, formatMoney, formatMoneyValue, formatNumber, numberSeparators, roundAmount } from '../lib/currencies';
 import { nextOccurrenceAfter, occurrenceEndFromCount } from '../lib/recurring';
 import { entryStatus } from '../lib/entryStatus';
-import { uid } from '../lib/stats';
-import { convertCurrency, feeModeOf, netOperationAmount, rateOrOne, transferAmounts } from '../lib/exchange';
+import { accountBalances, uid } from '../lib/stats';
+import { convertCurrency, feeModeOf, feeOf, netOperationAmount, rateOrOne, transferAmounts } from '../lib/exchange';
 import { buildInstallmentEntries, MAX_INSTALLMENTS, splitInstallmentAmounts } from '../lib/installments';
 import { resolveDatedRates } from '../lib/rates';
 import { aiConsentMessage, aiConfigProblem, callAi, aiErrorText } from '../lib/ai';
@@ -178,6 +178,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const editSnapshotRef = useRef<EditSnapshot | null>(null);
 
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
+  const balances = useMemo(() => accountBalances(open ? accounts : [], state.entries), [open, accounts, state.entries]);
   const filteredCategories = useMemo(() => categories.filter((category) => category.type === (type === 'income' ? 'income' : 'expense')), [categories, type]);
 
   const today = todayISO();
@@ -208,11 +209,16 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     setRepeatActive(true);
     if (entry) {
       const entryOpCurrency = entry.opCurrency || entry.currency;
-      const entryOpAmount =
+      const storedOpAmount =
         typeof entry.opAmount === 'number' && Number.isFinite(entry.opAmount) && entry.opAmount > 0 ? entry.opAmount : entry.amount;
       const entryToAccount = entry.toAccountId ? accounts.find((account) => account.id === entry.toAccountId) : undefined;
       const entryToCurrency = entry.toCurrency || entryToAccount?.currency || entryOpCurrency;
-      const entryFee = typeof entry.fee === 'number' && Number.isFinite(entry.fee) && entry.fee > 0 ? entry.fee : 0;
+      // Only transfers have a fee. Older expenses and income show the total, with their fee already in it.
+      const entryFee = entry.type === 'transfer' ? feeOf(entry) : 0;
+      const entryOpAmount =
+        entry.type === 'transfer' || feeOf(entry) === 0
+          ? storedOpAmount
+          : roundAmount(netOperationAmount(entry.type, storedOpAmount, feeOf(entry), feeModeOf(entry)), entryOpCurrency);
       setType(entry.type);
       setExpression(formatExpressionNumber(entryOpAmount));
       setAccountId(entry.accountId);
@@ -222,7 +228,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       setOpCurrencyTouched(true);
       setToCurrencyTouched(true);
       setFeeText(entryFee > 0 ? formatExpressionNumber(entryFee) : '');
-      const entryFeeMode = feeModeOf(entry);
+      const entryFeeMode = entry.type === 'transfer' ? feeModeOf(entry) : 'add';
       setFeeMode(entryFeeMode);
       editSnapshotRef.current = {
         type: entry.type,
@@ -313,7 +319,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     };
   }, [resolvedOpCurrency]);
   const formattedAmount = formatAmountExpression(expression, amountFormat);
-  const feeValue = parseFeeInput(feeText);
+  const feeValue = type === 'transfer' ? parseFeeInput(feeText) : 0;
   const needsDatedRates = useMemo(() => {
     const involved = [entryCurrency, resolvedOpCurrency];
     if (type === 'transfer') {
@@ -363,13 +369,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const rateDateISO = datedRates.quoteDate || today;
   const rateDateText = formatDateShort(rateDateISO);
   const relativeDate = date === today || date === yesterday || date === tomorrow;
-  const netAmountValue =
-    amountValue !== null
-      ? type === 'transfer'
-        ? amountValue
-        : netOperationAmount(type, amountValue, feeValue ?? 0, feeMode)
-      : null;
-  const accountAmount = netAmountValue !== null ? convertCurrency(netAmountValue, resolvedOpCurrency, entryCurrency, activeRates) : null;
+  const accountAmount = amountValue !== null ? convertCurrency(amountValue, resolvedOpCurrency, entryCurrency, activeRates) : null;
   const mainAmount = accountAmount !== null ? accountAmount * rateOrOne(activeRates, entryCurrency) : null;
   const transferPreview =
     type === 'transfer' && fromAccount && toAccount && amountValue !== null && feeValue !== null
@@ -707,12 +707,12 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         : null;
     let effectiveRepeatEnd: string | null = repeat !== 'none' ? repeatEnd || null : null;
     if (countEndDate && (!effectiveRepeatEnd || countEndDate < effectiveRepeatEnd)) effectiveRepeatEnd = countEndDate;
-    const fee = parseFeeInput(feeText);
+    const fee = type === 'transfer' ? parseFeeInput(feeText) : 0;
     if (fee === null) {
       setError(t('entrySheet.errorFee'));
       return;
     }
-    const effectiveFeeMode: FeeMode = feeMode;
+    const effectiveFeeMode: FeeMode = type === 'transfer' ? feeMode : 'add';
     const snapshot = editSnapshotRef.current;
     const untouched = Boolean(
       entry &&
@@ -725,7 +725,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         snapshot.toCurrency === resolvedToCurrency &&
         snapshot.opAmount === value &&
         snapshot.fee === fee &&
-        snapshot.feeMode === feeMode,
+        snapshot.feeMode === effectiveFeeMode,
     );
     if (!untouched && datedRates.loading && date < today && needsDatedRates) {
       setError(t('entrySheet.ratesLoading', { date: formatDateShort(date) }));
@@ -788,9 +788,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         if (entry.toAmount !== undefined) nextEntry.toAmount = entry.toAmount;
       }
     } else {
-      const accountOpAmount =
-        type === 'transfer' ? value : netOperationAmount(type, value, fee, effectiveFeeMode);
-      nextEntry.amount = convertCurrency(accountOpAmount, resolvedOpCurrency, currency, activeRates);
+      nextEntry.amount = convertCurrency(value, resolvedOpCurrency, currency, activeRates);
       nextEntry.rate = rateOrOne(activeRates, currency);
       nextEntry.opCurrency = resolvedOpCurrency;
       nextEntry.opAmount = value;
@@ -1008,16 +1006,18 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const intervalUnit = repeat !== 'none' ? t(INTERVAL_UNIT_KEYS[repeat][repeatInterval === 1 ? 0 : 1]) : '';
 
   const categoryOptions = filteredCategories.map((item) => ({ value: item.id, label: item.name, icon: item.icon, color: item.color }));
+  const accountHint = (account: Account) =>
+    t('entrySheet.accountHint', { code: currencyInfo(account.currency).code, amount: formatMoney(balances[account.id] ?? 0, account.currency) });
   const accountOptions = activeAccounts.map((account) => ({
     value: account.id,
     label: account.name,
-    hint: t('entrySheet.accountHint', { code: currencyInfo(account.currency).code, amount: formatMoney(account.initialBalance, account.currency) }),
+    hint: accountHint(account),
     icon: account.icon,
     color: account.color,
   }));
   const toAccountOptions = activeAccounts
     .filter((account) => account.id !== accountId)
-    .map((account) => ({ value: account.id, label: account.name, hint: `${account.currency} · ${currencyName(account.currency)}`, icon: account.icon, color: account.color }));
+    .map((account) => ({ value: account.id, label: account.name, hint: accountHint(account), icon: account.icon, color: account.color }));
 
   const title = entry ? t('entrySheet.editTitle') : startRecurring ? t('entrySheet.newRecurringTitle') : t('entrySheet.newTitle');
   const exprClass = formattedAmount.length > 13 ? 'tiny' : formattedAmount.length > 9 ? 'small' : '';
@@ -1157,41 +1157,45 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                   </label>
                 ) : null}
               </div>
-              <div className="fee-row">
-                <label className="labeled-input fee-field">
-                  <span>{t('entrySheet.feeLabel', { currency: feeCurrency })}</span>
-                  <MoneyInput
-                    value={feeText}
-                    onChange={setFeeText}
-                    currency={feeCurrency}
-                    placeholder={t('entrySheet.feePlaceholder')}
-                    ariaLabel={t('entrySheet.feeAria')}
-                    prefix={currencyInfo(feeCurrency).symbol}
-                  />
-                </label>
-                <div className="fee-mode-control">
-                  <span className="fee-mode-label">{t('entrySheet.feeDeductFrom')}</span>
-                  <div className="segmented mini fee-mode-segmented" role="group" aria-label={t('entrySheet.feeModeAria')}>
-                    <button
-                      type="button"
-                      className={feeMode === 'add' ? 'active' : ''}
-                      aria-pressed={feeMode === 'add'}
-                      onClick={() => handleFeeModeChange('add')}
-                    >
-                      {t('entrySheet.feeOrigin')}
-                    </button>
-                    <button
-                      type="button"
-                      className={feeMode === 'deduct' ? 'active' : ''}
-                      aria-pressed={feeMode === 'deduct'}
-                      onClick={() => handleFeeModeChange('deduct')}
-                    >
-                      {t('entrySheet.feeDestiny')}
-                    </button>
+              {type === 'transfer' && (
+                <>
+                  <div className="fee-row">
+                    <label className="labeled-input fee-field">
+                      <span>{t('entrySheet.feeLabel', { currency: feeCurrency })}</span>
+                      <MoneyInput
+                        value={feeText}
+                        onChange={setFeeText}
+                        currency={feeCurrency}
+                        placeholder={t('entrySheet.feePlaceholder')}
+                        ariaLabel={t('entrySheet.feeAria')}
+                        prefix={currencyInfo(feeCurrency).symbol}
+                      />
+                    </label>
+                    <div className="fee-mode-control">
+                      <span className="fee-mode-label">{t('entrySheet.feeDeductFrom')}</span>
+                      <div className="segmented mini fee-mode-segmented" role="group" aria-label={t('entrySheet.feeModeAria')}>
+                        <button
+                          type="button"
+                          className={feeMode === 'add' ? 'active' : ''}
+                          aria-pressed={feeMode === 'add'}
+                          onClick={() => handleFeeModeChange('add')}
+                        >
+                          {t('entrySheet.feeOrigin')}
+                        </button>
+                        <button
+                          type="button"
+                          className={feeMode === 'deduct' ? 'active' : ''}
+                          aria-pressed={feeMode === 'deduct'}
+                          onClick={() => handleFeeModeChange('deduct')}
+                        >
+                          {t('entrySheet.feeDestiny')}
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-              <p className="field-hint fee-mode-hint">{t('entrySheet.feeModeHint')}</p>
+                  <p className="field-hint fee-mode-hint">{t('entrySheet.feeModeHint')}</p>
+                </>
+              )}
 
               {type === 'transfer' && transferPreview && fromAccount && toAccount ? (
                 <p className="rate-preview">

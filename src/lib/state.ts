@@ -84,6 +84,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     appLockAutoLockMs: normalizeAutoLockDelay(raw.appLockAutoLockMs),
     hideValuesByDefault: raw.hideValuesByDefault !== false,
     driveReconnectNoticeDismissed: raw.driveReconnectNoticeDismissed === true,
+    driveSyncPaused: raw.driveSyncPaused === true,
     dataUpdatedAt,
   };
 }
