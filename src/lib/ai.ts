@@ -116,6 +116,9 @@ const FREE_HORDE_VISION_MODELS = [
 ];
 const FREE_LLM7_URL = 'https://api.llm7.io/v1/chat/completions';
 const FREE_LLM7_KEY = 'unused';
+/** Raise when the consent notice changes in substance, so people are asked again. */
+export const AI_CONSENT_VERSION = 2;
+
 const FREE_PROMPT_LIMIT = 1400;
 const FREE_BUDGET_MS = 120000;
 
@@ -211,6 +214,18 @@ function buildFreeRequests(messages: AiMessage[]): BuiltRequest[] {
     },
   );
   return requests;
+}
+
+/** Notice shown before sending data, naming who actually receives it. */
+export function aiConsentMessage(settings: Settings, target: 'analysis' | 'receipt'): string {
+  if (settings.aiProvider !== 'own') return tr(target === 'receipt' ? 'consent.receiptFree' : 'consent.analysisFree');
+  let host = settings.aiOwnBaseUrl.trim();
+  try {
+    host = new URL(host).host;
+  } catch {
+    // Shown as typed when it is not a full URL.
+  }
+  return tr(target === 'receipt' ? 'consent.receiptOwn' : 'consent.analysisOwn', { host });
 }
 
 export interface AiCallOptions {

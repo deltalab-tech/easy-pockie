@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from '../data/defaults';
 import { defaultRatesFor } from './currencies';
 import { normalizeEntryStatus } from './entryStatus';
 import { normalizeLanguage } from './i18n';
+import { AI_CONSENT_VERSION } from './ai';
 import { normalizeAutoLockDelay } from './appLock';
 
 const GEMINI_OPENAI_COMPAT_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
@@ -42,6 +43,8 @@ export function sanitizeSettings(raw: unknown): Settings {
   const lockPinSalt = typeof raw.appLockPinSalt === 'string' ? raw.appLockPinSalt.slice(0, 100) : '';
   const appLockEnabled = raw.appLockEnabled === true && lockPinHash.length > 0 && lockPinSalt.length > 0;
   const appLockCredentialId = typeof raw.appLockCredentialId === 'string' ? raw.appLockCredentialId.slice(0, 500) : '';
+  const consentIsCurrent = raw.aiConsentVersion === AI_CONSENT_VERSION;
+  const driveRemoteModifiedAt = positiveFinite(raw.driveRemoteModifiedAt) ?? null;
   const dataUpdatedAt =
     typeof raw.dataUpdatedAt === 'number' && Number.isFinite(raw.dataUpdatedAt) && raw.dataUpdatedAt > 0 ? raw.dataUpdatedAt : null;
   return {
@@ -59,10 +62,13 @@ export function sanitizeSettings(raw: unknown): Settings {
     driveClientId: typeof raw.driveClientId === 'string' ? raw.driveClientId.trim().slice(0, 200) : '',
     driveAutoSync: raw.driveAutoSync !== false,
     driveLastSyncedAt: lastSynced,
+    driveRemoteModifiedAt,
     aiProvider,
-    aiReceiptConsent: raw.aiReceiptConsent === true,
-    aiConsistencyConsent: raw.aiConsistencyConsent === true,
-    aiEvaluationConsent: raw.aiEvaluationConsent === true,
+    // Consent given under an older, less specific notice is asked again.
+    aiReceiptConsent: consentIsCurrent && raw.aiReceiptConsent === true,
+    aiConsistencyConsent: consentIsCurrent && raw.aiConsistencyConsent === true,
+    aiEvaluationConsent: consentIsCurrent && raw.aiEvaluationConsent === true,
+    aiConsentVersion: AI_CONSENT_VERSION,
     aiOwnBaseUrl: migrateGemini ? GEMINI_OPENAI_COMPAT_URL : text(raw.aiOwnBaseUrl, 300),
     aiOwnApiKey: migrateGemini ? legacyGeminiKey : text(raw.aiOwnApiKey, 500),
     aiOwnModel: migrateGemini ? legacyGeminiModel || 'gemini-2.0-flash' : text(raw.aiOwnModel, 120),
@@ -114,8 +120,51 @@ function positiveInteger(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
-function sanitizeEntry(entry: unknown): Entry {
-  if (!isRecord(entry)) return entry as Entry;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const ACCOUNT_TYPES = ['cash', 'checking', 'savings', 'credit', 'investment', 'other'];
+const FREQUENCIES = ['daily', 'weekly', 'monthly', 'yearly'];
+
+function finite(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+function hasId(value: unknown): value is Record<string, unknown> & { id: string } {
+  return isRecord(value) && typeof value.id === 'string' && value.id.length > 0;
+}
+
+function isIsoDate(value: unknown): value is string {
+  return typeof value === 'string' && ISO_DATE_RE.test(value);
+}
+
+/** Applies `clean` to each item and drops the ones that cannot be used. */
+function cleanList<T>(raw: unknown, clean: (value: unknown) => T | null): T[] {
+  return Array.isArray(raw) ? raw.map(clean).filter((item): item is T => item !== null) : [];
+}
+
+function sanitizeEntry(raw: unknown): Entry | null {
+  if (!hasId(raw) || !isIsoDate(raw.date) || typeof raw.amount !== 'number' || !Number.isFinite(raw.amount)) return null;
+  if (raw.type !== 'expense' && raw.type !== 'income' && raw.type !== 'transfer') return null;
+  const entry: Record<string, unknown> = {
+    ...raw,
+    accountId: str(raw.accountId),
+    currency: str(raw.currency),
+    description: str(raw.description),
+    tags: stringList(raw.tags),
+    rate: positiveFinite(raw.rate) ?? 1,
+    createdAt: finite(raw.createdAt, 0),
+    updatedAt: finite(raw.updatedAt, 0),
+  };
+  if (raw.toAmount !== undefined && !(typeof raw.toAmount === 'number' && Number.isFinite(raw.toAmount))) delete entry.toAmount;
+  if (raw.recurrenceDate !== undefined && !isIsoDate(raw.recurrenceDate)) delete entry.recurrenceDate;
+  if (raw.location !== undefined && typeof raw.location !== 'string') delete entry.location;
   const next: Entry = { ...normalizeEntryStatus(entry as unknown as Entry) };
   sanitizeOperationFields(next, entry);
   const rateDate = typeof entry.rateDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry.rateDate) ? entry.rateDate : undefined;
@@ -152,9 +201,17 @@ function sanitizeEntry(entry: unknown): Entry {
   return next;
 }
 
-function sanitizeAccount(account: unknown): Account {
-  if (!isRecord(account)) return account as Account;
-  const next: Account = { ...(account as unknown as Account) };
+function sanitizeAccount(account: unknown): Account | null {
+  if (!hasId(account)) return null;
+  const next: Account = {
+    ...(account as unknown as Account),
+    name: str(account.name, account.id),
+    type: ACCOUNT_TYPES.includes(account.type as string) ? (account.type as Account['type']) : 'other',
+    currency: str(account.currency) || 'USD',
+    initialBalance: finite(account.initialBalance, 0),
+    color: str(account.color, '#64748B'),
+    icon: str(account.icon, '🏦'),
+  };
   const validDay = (value: unknown): number | undefined => {
     const day = positiveInteger(value);
     return day !== undefined && day <= 31 ? day : undefined;
@@ -187,9 +244,25 @@ function sanitizeAccount(account: unknown): Account {
   return next;
 }
 
-function sanitizeRecurring(rec: unknown): Recurring {
-  if (!isRecord(rec)) return rec as Recurring;
-  const next: Recurring = { ...(rec as unknown as Recurring) };
+function sanitizeRecurring(rec: unknown): Recurring | null {
+  if (!hasId(rec) || !isIsoDate(rec.startDate) || !FREQUENCIES.includes(rec.frequency as string)) return null;
+  if (rec.type !== 'expense' && rec.type !== 'income' && rec.type !== 'transfer') return null;
+  if (typeof rec.amount !== 'number' || !Number.isFinite(rec.amount)) return null;
+  const next: Recurring = {
+    ...(rec as unknown as Recurring),
+    accountId: str(rec.accountId),
+    currency: str(rec.currency),
+    description: str(rec.description),
+    tags: stringList(rec.tags),
+    interval: positiveInteger(rec.interval) ?? 1,
+    nextDate: isIsoDate(rec.nextDate) ? rec.nextDate : rec.startDate,
+    endDate: isIsoDate(rec.endDate) ? rec.endDate : null,
+    active: rec.active !== false,
+    createdAt: finite(rec.createdAt, 0),
+  };
+  const skipped = stringList(rec.skippedDates).filter(isIsoDate);
+  if (skipped.length > 0) next.skippedDates = skipped;
+  else delete next.skippedDates;
   sanitizeOperationFields(next, rec);
   const occurrenceCount = positiveInteger(rec.occurrenceCount);
   if (occurrenceCount !== undefined) next.occurrenceCount = occurrenceCount;
@@ -197,11 +270,55 @@ function sanitizeRecurring(rec: unknown): Recurring {
   return next;
 }
 
-function sanitizeReceipt(receipt: unknown): Receipt {
-  if (!isRecord(receipt)) return receipt as Receipt;
-  const next = { ...receipt };
+function sanitizeReceipt(receipt: unknown): Receipt | null {
+  if (!hasId(receipt)) return null;
+  const next: Record<string, unknown> = {
+    ...receipt,
+    merchant: str(receipt.merchant),
+    date: str(receipt.date),
+    currency: str(receipt.currency),
+    total: typeof receipt.total === 'number' && Number.isFinite(receipt.total) ? receipt.total : null,
+    items: Array.isArray(receipt.items) ? receipt.items.filter((item) => isRecord(item) && typeof item.description === 'string') : [],
+  };
   delete next.image;
   return next as unknown as Receipt;
+}
+
+function sanitizeCategory(raw: unknown): Category | null {
+  if (!hasId(raw)) return null;
+  return {
+    ...(raw as unknown as Category),
+    name: str(raw.name, raw.id),
+    type: raw.type === 'income' ? 'income' : 'expense',
+    icon: str(raw.icon, '🧾'),
+    color: str(raw.color, '#64748B'),
+  };
+}
+
+function sanitizeTag(raw: unknown): Tag | null {
+  return hasId(raw) ? { ...(raw as unknown as Tag), name: str(raw.name, raw.id), color: str(raw.color, '#64748B') } : null;
+}
+
+function sanitizeBudget(raw: unknown): Budget | null {
+  if (!hasId(raw) || typeof raw.amount !== 'number' || !Number.isFinite(raw.amount) || typeof raw.startMonth !== 'string') return null;
+  return {
+    ...(raw as unknown as Budget),
+    categoryId: typeof raw.categoryId === 'string' ? raw.categoryId : null,
+    createdAt: finite(raw.createdAt, 0),
+  };
+}
+
+function sanitizeImport(raw: unknown): ImportRecord | null {
+  if (!hasId(raw)) return null;
+  return {
+    ...(raw as unknown as ImportRecord),
+    fileName: str(raw.fileName),
+    accountId: str(raw.accountId),
+    kind: raw.kind === 'credit' ? 'credit' : 'bank',
+    format: raw.format === 'ofx' ? 'ofx' : 'csv',
+    count: finite(raw.count, 0),
+    importedAt: finite(raw.importedAt, 0),
+  };
 }
 
 export function sanitizeState(raw: unknown): AppState | null {
@@ -212,14 +329,14 @@ export function sanitizeState(raw: unknown): AppState | null {
   return {
     version: 1,
     settings,
-    accounts: raw.accounts.map((account) => sanitizeAccount(account)),
-    categories: raw.categories as Category[],
-    tags: Array.isArray(raw.tags) ? (raw.tags as Tag[]) : [],
-    entries: raw.entries.map((entry) => sanitizeEntry(entry)),
-    budgets: Array.isArray(raw.budgets) ? (raw.budgets as Budget[]) : [],
-    recurring: Array.isArray(raw.recurring) ? raw.recurring.map((rec) => sanitizeRecurring(rec)) : [],
-    receipts: Array.isArray(raw.receipts) ? raw.receipts.map((receipt) => sanitizeReceipt(receipt)) : [],
-    imports: Array.isArray(raw.imports) ? (raw.imports as ImportRecord[]) : [],
+    accounts: cleanList(raw.accounts, sanitizeAccount),
+    categories: cleanList(raw.categories, sanitizeCategory),
+    tags: cleanList(raw.tags, sanitizeTag),
+    entries: cleanList(raw.entries, sanitizeEntry),
+    budgets: cleanList(raw.budgets, sanitizeBudget),
+    recurring: cleanList(raw.recurring, sanitizeRecurring),
+    receipts: cleanList(raw.receipts, sanitizeReceipt),
+    imports: cleanList(raw.imports, sanitizeImport),
   };
 }
 

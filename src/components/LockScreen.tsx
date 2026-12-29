@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useStore, type UserSummary } from '../store';
 import { useT } from '../lib/i18n';
-import { PIN_MAX_LENGTH, normalizePin, verifyBiometricCredential, verifyPin } from '../lib/appLock';
+import { MAX_PIN_ATTEMPTS, PIN_MAX_LENGTH, clearLockAttempts, loadLockAttempts, normalizePin, registerFailedAttempt, verifyBiometricCredential, verifyPin } from '../lib/appLock';
 import { profileInitials } from '../lib/profiles';
 import { Icon } from './Icons';
-
-const MAX_ATTEMPTS = 5;
-const COOLDOWN_MS = 30_000;
 
 function userHasPin(user: UserSummary): boolean {
   return user.appLockEnabled && user.appLockPinHash.length > 0;
@@ -17,8 +14,7 @@ function UnlockForm({ user, onBack }: { user: UserSummary; onBack: () => void })
   const t = useT();
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [attempts, setAttempts] = useState(0);
-  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [cooldownUntil, setCooldownUntil] = useState(() => loadLockAttempts(localStorage, user.id).blockedUntil);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -39,7 +35,6 @@ function UnlockForm({ user, onBack }: { user: UserSummary; onBack: () => void })
       setNow(current);
       if (current >= cooldownUntil) {
         setCooldownUntil(0);
-        setAttempts(0);
         setError(null);
       }
     }, 500);
@@ -49,7 +44,7 @@ function UnlockForm({ user, onBack }: { user: UserSummary; onBack: () => void })
   const complete = () => {
     setPin('');
     setError(null);
-    setAttempts(0);
+    clearLockAttempts(localStorage, user.id);
     if (user.isActive && store.locked) {
       store.unlockApp();
       return;
@@ -71,17 +66,15 @@ function UnlockForm({ user, onBack }: { user: UserSummary; onBack: () => void })
       complete();
       return;
     }
-    const next = attempts + 1;
+    const next = registerFailedAttempt(localStorage, user.id);
     setPin('');
     inputRef.current?.focus();
-    if (next >= MAX_ATTEMPTS) {
+    if (next.blockedUntil > 0) {
       setNow(Date.now());
-      setCooldownUntil(Date.now() + COOLDOWN_MS);
-      setAttempts(0);
+      setCooldownUntil(next.blockedUntil);
       setError(null);
     } else {
-      setAttempts(next);
-      setError(t('lock.wrongPin', { remaining: MAX_ATTEMPTS - next }));
+      setError(t('lock.wrongPin', { remaining: MAX_PIN_ATTEMPTS - next.failed }));
     }
   };
 

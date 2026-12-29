@@ -1,4 +1,6 @@
-export type DriveErrorCode = 'auth' | 'denied' | 'cancelled' | 'script' | 'network' | 'api';
+import { BACKUP_FILE_PREFIX, backupFileName } from './backup';
+
+export type DriveErrorCode = 'auth' | 'denied' | 'cancelled' | 'script' | 'network' | 'api' | 'conflict';
 
 export class DriveError extends Error {
   code: DriveErrorCode;
@@ -79,7 +81,8 @@ const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const DRIVE_SCOPE = 'openid email https://www.googleapis.com/auth/drive.appdata';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
-export const DRIVE_BACKUP_NAME = 'financas-backup.json';
+/** Name used by older versions; still found, and renamed on the next upload. */
+export const LEGACY_DRIVE_BACKUP_NAME = 'financas-backup.json';
 
 interface GoogleTokenResponse {
   access_token?: string;
@@ -250,7 +253,7 @@ export interface DriveBackupMeta {
 export async function getDriveBackupMeta(token: string): Promise<DriveBackupMeta | null> {
   const params = new URLSearchParams({
     spaces: 'appDataFolder',
-    q: `name = '${DRIVE_BACKUP_NAME}' and trashed = false`,
+    q: `(name contains '${BACKUP_FILE_PREFIX}' or name = '${LEGACY_DRIVE_BACKUP_NAME}') and trashed = false`,
     fields: 'files(id,name,modifiedTime)',
     pageSize: '10',
     orderBy: 'modifiedTime desc',
@@ -259,8 +262,7 @@ export async function getDriveBackupMeta(token: string): Promise<DriveBackupMeta
   const data = (await response.json()) as { files?: Array<{ id?: string; modifiedTime?: string }> };
   const file = data.files?.[0];
   if (!file?.id) return null;
-  const parsedTime = typeof file.modifiedTime === 'string' ? Date.parse(file.modifiedTime) : Number.NaN;
-  return { id: file.id, modifiedTime: Number.isFinite(parsedTime) && parsedTime > 0 ? parsedTime : null };
+  return { id: file.id, modifiedTime: parseModifiedTime(file.modifiedTime) };
 }
 
 async function findDriveBackupId(token: string): Promise<string | null> {
@@ -268,39 +270,58 @@ async function findDriveBackupId(token: string): Promise<string | null> {
   return meta?.id ?? null;
 }
 
-export async function uploadBackupToDrive(token: string, payload: string): Promise<string> {
-  let fileId = await findDriveBackupId(token);
-  if (!fileId) {
-    const createResponse = await driveFetch(
-      `${DRIVE_API}/files?fields=id`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: DRIVE_BACKUP_NAME, parents: ['appDataFolder'] }),
-      },
-      token,
-    );
-    const created = (await createResponse.json()) as { id?: string };
-    if (!created.id) throw new DriveError('api', 'Could not create backup file');
-    fileId = created.id;
-  }
-  await driveFetch(
-    `${DRIVE_UPLOAD}/files/${encodeURIComponent(fileId)}?uploadType=media`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: payload,
-    },
-    token,
-  );
-  return fileId;
+function parseModifiedTime(value: unknown): number | null {
+  const time = typeof value === 'string' ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(time) && time > 0 ? time : null;
 }
 
-export async function downloadBackupFromDrive(token: string): Promise<string | null> {
-  const fileId = await findDriveBackupId(token);
-  if (!fileId) return null;
-  const response = await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`, { method: 'GET' }, token);
-  return response.text();
+/**
+ * Keeps a single backup file, renamed with the time of each upload. `mayOverwrite` receives the
+ * file currently in Drive and can veto the upload when it came from somewhere else.
+ */
+export async function uploadBackupToDrive(
+  token: string,
+  payload: string,
+  mayOverwrite: (remote: DriveBackupMeta) => boolean = () => true,
+): Promise<DriveBackupMeta> {
+  const remote = await getDriveBackupMeta(token);
+  if (remote && !mayOverwrite(remote)) throw new DriveError('conflict', 'Backup changed elsewhere');
+  const metadata = remote ? { name: backupFileName() } : { name: backupFileName(), parents: ['appDataFolder'] };
+  const boundary = `easy-pockie-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+  const body = [
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
+    `--${boundary}\r\nContent-Type: application/json\r\n\r\n${payload}\r\n--${boundary}--`,
+  ].join('');
+  const target = remote ? `/files/${encodeURIComponent(remote.id)}` : '/files';
+  const response = await driveFetch(
+    `${DRIVE_UPLOAD}${target}?uploadType=multipart&fields=id,modifiedTime`,
+    { method: remote ? 'PATCH' : 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body },
+    token,
+  );
+  const saved = (await response.json()) as { id?: string; modifiedTime?: string };
+  if (!saved.id) throw new DriveError('api', 'Could not save backup file');
+  return { id: saved.id, modifiedTime: parseModifiedTime(saved.modifiedTime) };
+}
+
+/** Tolerance for devices that synced before the Drive time was stored and whose clock may differ. */
+const CLOCK_TOLERANCE_MS = 2 * 60_000;
+
+/** True when the backup in Drive is not the one this device last sent or received. */
+export function remoteChangedElsewhere(
+  remote: DriveBackupMeta,
+  known: { driveRemoteModifiedAt?: number | null; driveLastSyncedAt: number | null },
+): boolean {
+  if (remote.modifiedTime === null) return false;
+  if (known.driveRemoteModifiedAt) return remote.modifiedTime !== known.driveRemoteModifiedAt;
+  if (known.driveLastSyncedAt) return remote.modifiedTime > known.driveLastSyncedAt + CLOCK_TOLERANCE_MS;
+  return true;
+}
+
+export async function downloadBackupFromDrive(token: string): Promise<{ text: string; modifiedTime: number | null } | null> {
+  const remote = await getDriveBackupMeta(token);
+  if (!remote) return null;
+  const response = await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(remote.id)}?alt=media`, { method: 'GET' }, token);
+  return { text: await response.text(), modifiedTime: remote.modifiedTime };
 }
 
 export async function deleteBackupFromDrive(token: string): Promise<boolean> {

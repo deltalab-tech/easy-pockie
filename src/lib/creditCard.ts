@@ -1,9 +1,9 @@
 import type { Account, AppState, Entry } from '../types';
-import { addMonthsToKey, daysInMonth, monthOf, todayISO } from './date';
+import { addMonthsToKey, daysInMonth, formatDateShort, monthOf, todayISO } from './date';
 import { convertCurrency, rateOrOne } from './exchange';
 import { roundAmount } from './currencies';
 import { translate } from './i18n';
-import { isNotDoneEntry } from './entryStatus';
+import { isNotDoneEntry, isPendingEntry } from './entryStatus';
 import { uid } from './stats';
 
 export function closingDateInMonth(monthKey: string, closingDay: number): string {
@@ -22,6 +22,13 @@ export function latestClosingDate(closingDay: number, today: string): string {
 
 export function previousClosingDate(closingDay: number, closingDate: string): string {
   return closingDateInMonth(addMonthsToKey(monthOf(closingDate), -1), closingDay);
+}
+
+/** First due day after the closing date. Without a due day, payment falls on the closing date. */
+export function dueDateForClosing(closingDate: string, dueDay?: number): string {
+  if (!dueDay) return closingDate;
+  const sameMonth = closingDateInMonth(monthOf(closingDate), dueDay);
+  return sameMonth > closingDate ? sameMonth : closingDateInMonth(addMonthsToKey(monthOf(closingDate), 1), dueDay);
 }
 
 export function invoiceTotalForClosing(account: Account, entries: Entry[], closingDate: string): number {
@@ -61,6 +68,94 @@ function pendingClosingDates(lastScheduled: string | undefined, closingDay: numb
   return dates.length > 0 ? dates : [latest];
 }
 
+/** Payments scheduled on the closing date by older versions move to the due date, unless edited or settled. */
+function moveUntouchedInvoicesToDueDate(entries: Entry[], cards: Account[]): Entry[] {
+  let changed = false;
+  const next = entries.map((entry) => {
+    if (!entry.invoiceKey || entry.status !== 'pending' || entry.updatedAt !== entry.createdAt) return entry;
+    const card = cards.find((account) => account.id === entry.toAccountId);
+    if (!card || entry.invoiceKey !== invoiceKeyFor(card.id, entry.date)) return entry;
+    const date = dueDateForClosing(entry.date, card.paymentDueDay);
+    if (date === entry.date) return entry;
+    changed = true;
+    return { ...entry, date };
+  });
+  return changed ? next : entries;
+}
+
+export interface InvoiceAdjustment {
+  entryId: string;
+  account: Account;
+  closingDate: string;
+  from: number;
+  to: number;
+  paid: boolean;
+}
+
+function invoiceShare(entry: Entry): number {
+  if (entry.type === 'transfer' || isNotDoneEntry(entry)) return 0;
+  return entry.type === 'expense' ? entry.amount : -entry.amount;
+}
+
+/**
+ * Closed invoices whose total changes when the entries go from `before` to `after`.
+ * Works on the difference, so a payment amount edited by hand is preserved.
+ */
+export function invoiceAdjustments(accounts: Account[], before: Entry[], after: Entry[]): InvoiceAdjustment[] {
+  const cards = new Map(accounts.filter((account) => account.type === 'credit' && account.statementClosingDay).map((account) => [account.id, account]));
+  if (cards.size === 0 || before === after) return [];
+  const previous = new Map(before.map((entry) => [entry.id, entry]));
+  const current = new Map(after.map((entry) => [entry.id, entry]));
+  const changes: Array<{ entry: Entry; share: number }> = [];
+  for (const entry of before) {
+    if (cards.has(entry.accountId) && current.get(entry.id) !== entry) changes.push({ entry, share: -invoiceShare(entry) });
+  }
+  for (const entry of after) {
+    if (cards.has(entry.accountId) && previous.get(entry.id) !== entry) changes.push({ entry, share: invoiceShare(entry) });
+  }
+  if (changes.length === 0) return [];
+  const result: InvoiceAdjustment[] = [];
+  for (const invoice of after) {
+    if (!invoice.invoiceKey || !previous.has(invoice.id) || isNotDoneEntry(invoice)) continue;
+    const split = invoice.invoiceKey.lastIndexOf(':');
+    const account = cards.get(invoice.invoiceKey.slice(0, split));
+    const closingDate = invoice.invoiceKey.slice(split + 1);
+    if (!account) continue;
+    const start = previousClosingDate(account.statementClosingDay as number, closingDate);
+    let delta = 0;
+    for (const { entry, share } of changes) {
+      if (entry.accountId === account.id && entry.date > start && entry.date <= closingDate) delta += share;
+    }
+    if (Math.abs(delta) <= 0.005) continue;
+    const from = invoice.toAmount ?? invoice.amount;
+    const to = Math.max(0, roundAmount(from + delta, account.currency));
+    if (to === from) continue;
+    result.push({ entryId: invoice.id, account, closingDate, from, to, paid: !isPendingEntry(invoice) });
+  }
+  return result;
+}
+
+export function adjustClosedInvoices(prev: AppState, next: AppState, now: number = Date.now()): AppState {
+  const adjustments = new Map(invoiceAdjustments(next.accounts, prev.entries, next.entries).map((item) => [item.entryId, item]));
+  if (adjustments.size === 0) return next;
+  return {
+    ...next,
+    entries: next.entries.map((entry) => {
+      const adjustment = adjustments.get(entry.id);
+      if (!adjustment) return entry;
+      const { from, to, account } = adjustment;
+      const amount =
+        from > 0
+          ? roundAmount((entry.amount * to) / from, entry.currency)
+          : convertCurrency(to, account.currency, entry.currency, next.settings.rates);
+      const updated: Entry = { ...entry, amount, toAmount: to, toCurrency: account.currency, toOpAmount: to, opCurrency: entry.currency, opAmount: amount, updatedAt: now };
+      delete updated.fee;
+      delete updated.feeMode;
+      return updated;
+    }),
+  };
+}
+
 export function applyDueCardInvoices(
   state: AppState,
   today: string = todayISO(),
@@ -70,6 +165,8 @@ export function applyDueCardInvoices(
     (account) => account.type === 'credit' && account.statementClosingDay && account.linkedAccountId,
   );
   if (creditAccounts.length === 0) return { state, created: 0 };
+  const rescheduled = moveUntouchedInvoicesToDueDate(state.entries, creditAccounts);
+  if (rescheduled !== state.entries) state = { ...state, entries: rescheduled };
   const entries = [...state.entries];
   const createdEntries: Entry[] = [];
   const updatedAccounts = new Map<string, Account>();
@@ -97,10 +194,10 @@ export function applyDueCardInvoices(
         toOpAmount: total,
         opCurrency: linked.currency,
         opAmount: debit,
-        date: closingDate,
+        date: dueDateForClosing(closingDate, account.paymentDueDay),
         description: translate(state.settings.language, 'credit.invoiceTransferDescription', {
           account: account.name,
-          date: closingDate,
+          date: formatDateShort(closingDate),
         }),
         tags: [],
         rate: rateOrOne(state.settings.rates, linked.currency),

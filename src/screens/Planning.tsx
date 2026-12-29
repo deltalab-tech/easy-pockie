@@ -272,7 +272,7 @@ export function Planning({
                           <Icon name="edit" size={14} /> {t('common.edit')}
                         </button>
                         {rec.active && (
-                          <button type="button" className="btn btn-ghost btn-xs" onClick={() => { runRecurringNow(rec.id); notify(t('planning.posted')); }}>
+                          <button type="button" className="btn btn-ghost btn-xs" onClick={async () => { if (await runRecurringNow(rec.id)) notify(t('planning.posted')); }}>
                             <Icon name="check" size={14} /> {t('planning.launchNow')}
                           </button>
                         )}

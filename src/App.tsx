@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Entry } from './types';
 import { StoreProvider, useEffectiveTheme, useStore } from './store';
 import { currentMonthKey, todayISO } from './lib/date';
@@ -6,18 +6,22 @@ import { isDuePendingEntry } from './lib/entryStatus';
 import { getLocale, localeFor, useT, type MessageKey } from './lib/i18n';
 import { setMoneyValuesHidden } from './lib/currencies';
 import { detectDevice } from './lib/device';
-import { Onboarding } from './screens/Onboarding';
 import { Dashboard } from './screens/Dashboard';
 import { Entries } from './screens/Entries';
-import { Planning } from './screens/Planning';
-import { AnalysisScreen } from './screens/AnalysisScreen';
-import { More } from './screens/More';
 import { EntrySheet } from './components/EntrySheet';
 import { PendingSheet } from './components/PendingSheet';
 import { LockScreen } from './components/LockScreen';
 import { ConsentDialog } from './components/Sheet';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { InvoicePrompt } from './components/InvoicePrompt';
+import { StorageNotices } from './components/StorageNotices';
 import { ValuesVisibilityProvider } from './components/ValuesVisibility';
 import { Icon, type IconName } from './components/Icons';
+
+const Onboarding = lazy(() => import('./screens/Onboarding').then((module) => ({ default: module.Onboarding })));
+const Planning = lazy(() => import('./screens/Planning').then((module) => ({ default: module.Planning })));
+const AnalysisScreen = lazy(() => import('./screens/AnalysisScreen').then((module) => ({ default: module.AnalysisScreen })));
+const More = lazy(() => import('./screens/More').then((module) => ({ default: module.More })));
 
 export type TabId = 'dashboard' | 'entries' | 'planning' | 'charts' | 'cashflow' | 'more';
 
@@ -207,6 +211,7 @@ function MainApp() {
         </div>
       )}
       <main className="app-main" key={tab === 'entries' ? 'entries' : tab === 'charts' || tab === 'cashflow' ? 'analysis' : tab}>
+        <Suspense fallback={null}>
         {tab === 'dashboard' && (
           <Dashboard
             monthKey={monthKey}
@@ -229,6 +234,7 @@ function MainApp() {
           />
         )}
         {tab === 'more' && <More notify={notify} />}
+        </Suspense>
       </main>
 
       <button type="button" className="fab" onClick={openNewEntry} aria-label={t('app.newEntry')}>
@@ -272,6 +278,8 @@ function MainApp() {
           void handleDriveNoticeConnect(dontShowAgain);
         }}
       />
+
+      <InvoicePrompt />
 
       {driveCompare && (
         <div className="sheet-backdrop center-dialog">
@@ -361,7 +369,11 @@ function AppRouter() {
   }
   if (store.needsOnboarding) {
     setMoneyValuesHidden(false);
-    return <Onboarding />;
+    return (
+      <Suspense fallback={<Splash />}>
+        <Onboarding />
+      </Suspense>
+    );
   }
   if (store.loggedOut || store.locked) {
     setMoneyValuesHidden(false);
@@ -372,8 +384,11 @@ function AppRouter() {
 
 export default function App() {
   return (
-    <StoreProvider>
-      <AppRouter />
-    </StoreProvider>
+    <ErrorBoundary>
+      <StoreProvider>
+        <StorageNotices />
+        <AppRouter />
+      </StoreProvider>
+    </ErrorBoundary>
   );
 }

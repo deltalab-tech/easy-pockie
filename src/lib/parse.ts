@@ -71,7 +71,7 @@ function validISO(year: number, month: number, day: number): string | null {
   return `${year}-${pad2(month)}-${pad2(day)}`;
 }
 
-export function normalizeFlexibleDate(raw: unknown, fallbackYear?: number): string | null {
+export function normalizeFlexibleDate(raw: unknown, fallbackYear?: number, order?: 'dmy' | 'mdy'): string | null {
   if (typeof raw !== 'string') return null;
   const text = raw.trim();
   if (!text) return null;
@@ -84,6 +84,7 @@ export function normalizeFlexibleDate(raw: unknown, fallbackYear?: number): stri
     const first = Number(dmy[1]);
     const second = Number(dmy[2]);
     const year = Number(dmy[3]);
+    if (order === 'mdy') return validISO(year, first, second) ?? validISO(year, second, first);
     if (first > 12 && second <= 12) return validISO(year, second, first);
     if (second > 12 && first <= 12) return validISO(year, first, second);
     return validISO(year, second, first);

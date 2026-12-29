@@ -295,6 +295,7 @@ export function AccountSheet({
                   />
                 </label>
               </div>
+              <p className="hint-line">{t('account.dueDayHint')}</p>
               <label className="labeled-input">
                 <span>{t('account.linkedAccount')}</span>
                 <select className="text-input" value={linkedAccountId} onChange={(event) => setLinkedAccountId(event.target.value)}>

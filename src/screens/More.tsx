@@ -4,7 +4,8 @@ import { useStore } from '../store';
 import { ACCOUNT_TYPE_KEYS } from '../data/defaults';
 import { CRYPTO_CURRENCIES, CURRENCIES, FIAT_CURRENCIES, currencyInfo, currencyName, formatMoney, formatNumber } from '../lib/currencies';
 import { accountBalances, entriesToCsv, totalBalanceMain } from '../lib/stats';
-import { buildBackupSnapshot } from '../lib/backup';
+import { downloadText } from '../lib/download';
+import { backupFileName, buildBackupSnapshot } from '../lib/backup';
 import { profileInitials } from '../lib/profiles';
 import { parseAmountInput } from '../lib/math';
 import { todayISO } from '../lib/date';
@@ -21,18 +22,6 @@ import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 
 type Section = 'accounts' | 'categories' | 'imports' | 'ai' | 'profile' | 'settings';
 type CategoryTab = 'expense' | 'income' | 'tags';
-
-function downloadText(filename: string, text: string, mime: string) {
-  const blob = new Blob([text], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
 
 function formatRateText(rate: number): string {
   const fixed = String(Number(rate.toFixed(6)));
@@ -142,7 +131,7 @@ export function More({ notify }: { notify: (message: string) => void }) {
   const tagUsage = (tagId: string) => entries.filter((entry) => entry.tags.includes(tagId)).length;
 
   const handleExportJson = () => {
-    downloadText(`financas-backup-${todayISO()}.json`, JSON.stringify(buildBackupSnapshot(state), null, 2), 'application/json');
+    downloadText(backupFileName(), JSON.stringify(buildBackupSnapshot(state), null, 2), 'application/json');
     notify(t('notify.backupExported'));
   };
 

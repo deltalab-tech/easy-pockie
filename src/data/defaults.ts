@@ -1,3 +1,4 @@
+import { AI_CONSENT_VERSION } from '../lib/ai';
 import type { Account, AccountType, AppState, Budget, Category, Entry, Recurring, Settings, Tag } from '../types';
 import { defaultRatesFor } from '../lib/currencies';
 import { addDays, addMonthsToKey, currentMonthKey, daysInMonth, todayISO } from '../lib/date';
@@ -179,6 +180,7 @@ export function DEFAULT_SETTINGS(mainCurrency = 'USD', lang: Language = getLangu
     aiReceiptConsent: false,
     aiConsistencyConsent: false,
     aiEvaluationConsent: false,
+    aiConsentVersion: AI_CONSENT_VERSION,
     aiOwnBaseUrl: '',
     aiOwnApiKey: '',
     aiOwnModel: '',

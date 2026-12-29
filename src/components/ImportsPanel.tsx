@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { Entry, ImportRecord, StatementKind } from '../types';
 import { useStore } from '../store';
-import { useT } from '../lib/i18n';
+import { getLocale, useT } from '../lib/i18n';
 import { CURRENCIES, formatMoney } from '../lib/currencies';
 import { formatDateShort } from '../lib/date';
 import { guessCategoryId } from '../lib/categorize';
@@ -11,6 +11,8 @@ import {
   decodeStatementBytes,
   guessStatementKind,
   parseStatement,
+  isAlreadyImported,
+  type DateOrder,
   type ParsedStatement,
 } from '../lib/importers';
 import { Icon } from './Icons';
@@ -35,6 +37,9 @@ interface PreviewState {
   currency: string;
   rows: PreviewRow[];
   currencyWarning: string | null;
+  text: string;
+  dateOrder?: DateOrder;
+  inverted: boolean;
 }
 
 function isSupportedCurrency(code: string | undefined): code is string {
@@ -59,7 +64,6 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
   const [deleteEntryIds, setDeleteEntryIds] = useState<string[]>([]);
 
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
-  const existingRefs = useMemo(() => new Set(entries.map((entry) => entry.importRef).filter((ref): ref is string => Boolean(ref))), [entries]);
   const account = preview ? activeAccounts.find((item) => item.id === preview.accountId) : undefined;
   const deletingEntries = useMemo(
     () => (deletingImport ? entries.filter((entry) => entry.importId === deletingImport.id) : []),
@@ -80,10 +84,10 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
     setDeleteEntryIds((prev) => (checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((item) => item !== id)));
   };
 
-  const confirmDeleteImport = () => {
+  const confirmDeleteImport = async () => {
     if (!deletingImport) return;
     const ids = deleteEntryIds.filter((id) => deletingEntries.some((entry) => entry.id === id));
-    store.deleteImportRecord(deletingImport.id, ids);
+    if (!(await store.deleteImportRecord(deletingImport.id, ids))) return;
     notify(ids.length > 0 ? t('import.deleted', { count: ids.length }) : t('import.deletedOnly'));
     closeDeleteImport();
   };
@@ -102,6 +106,46 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const buildRows = (parsed: ParsedStatement, inverted: boolean): PreviewRow[] => {
+    // References use the amounts as they are in the file, so flipping signs does not hide duplicates.
+    const refs = assignImportRefs(parsed.transactions);
+    return parsed.transactions.map((original, index) => {
+      const tx = inverted ? { ...original, amount: -original.amount } : original;
+      const duplicate = isAlreadyImported(original, refs[index], entries);
+      return {
+        id: `${index}-${timestamp()}`,
+        tx,
+        importRef: refs[index],
+        duplicate,
+        selected: !duplicate,
+        description: tx.description,
+        categoryId: guessCategoryId(`${tx.categoryHint ?? ''} ${tx.description}`, tx.amount < 0 ? 'expense' : 'income', categories) ?? '',
+      };
+    });
+  };
+
+  const parseOptions = (dateOrder?: DateOrder) => ({
+    dateOrder,
+    defaultDateOrder: getLocale() === 'en-US' ? ('mdy' as const) : ('dmy' as const),
+  });
+
+  const handleInvert = (inverted: boolean) => {
+    setPreview((prev) => {
+      if (!prev || prev.inverted === inverted) return prev;
+      const rows = prev.rows.map((row) => {
+        const tx = { ...row.tx, amount: -row.tx.amount };
+        return { ...row, tx, categoryId: guessCategoryId(`${tx.categoryHint ?? ''} ${tx.description}`, tx.amount < 0 ? 'expense' : 'income', categories) ?? '' };
+      });
+      return { ...prev, inverted, rows };
+    });
+  };
+
+  const handleDateOrder = (dateOrder: DateOrder) => {
+    if (!preview) return;
+    const parsed = parseStatement(preview.text, preview.fileName, parseOptions(dateOrder));
+    setPreview({ ...preview, dateOrder, rows: buildRows(parsed, preview.inverted) });
+  };
+
   const handleFile = async (file: File) => {
     setError('');
     if (file.size > 5 * 1024 * 1024) {
@@ -117,7 +161,7 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
         return;
       }
       const text = decodeStatementBytes(await file.arrayBuffer());
-      const parsed = parseStatement(text, file.name);
+      const parsed = parseStatement(text, file.name, parseOptions());
       if (parsed.transactions.length === 0) {
         setError(t('import.noTransactions'));
         setBusy(false);
@@ -130,24 +174,10 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
         setBusy(false);
         return;
       }
-      const refs = assignImportRefs(parsed.transactions);
       const supported = Boolean(parsed.currency) && isSupportedCurrency(parsed.currency);
       const currency = parsed.currency && isSupportedCurrency(parsed.currency) ? parsed.currency : targetAccount.currency;
-      const rows: PreviewRow[] = parsed.transactions.map((tx, index) => {
-        const ref = refs[index];
-        const duplicate = existingRefs.has(ref);
-        const type = tx.amount < 0 ? 'expense' : 'income';
-        const guess = guessCategoryId(`${tx.categoryHint ?? ''} ${tx.description}`, type, categories) ?? '';
-        return {
-          id: `${index}-${timestamp()}`,
-          tx,
-          importRef: ref,
-          duplicate,
-          selected: !duplicate,
-          description: tx.description,
-          categoryId: guess,
-        };
-      });
+      const inverted = guessedKind === 'credit' && Boolean(parsed.invertSuggested);
+      const rows = buildRows(parsed, inverted);
       setPreview({
         fileName: file.name,
         format: parsed.format,
@@ -155,6 +185,9 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
         accountId: targetAccount.id,
         currency,
         rows,
+        text,
+        dateOrder: parsed.dateOrder,
+        inverted,
         currencyWarning: parsed.currency && !supported ? t('import.currencyUnsupported', { code: parsed.currency }) : null,
       });
     } catch {
@@ -204,7 +237,7 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
     });
   };
 
-  const handleCommit = () => {
+  const handleCommit = async () => {
     if (!preview || !account) return;
     const rows = preview.rows.filter((row) => row.selected && !row.duplicate);
     if (rows.length === 0) {
@@ -231,7 +264,8 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
       kind: preview.kind,
       format: preview.format,
     };
-    const result = store.commitImport(importedEntries, record);
+    const result = await store.commitImport(importedEntries, record);
+    if (!result.ok && result.error === undefined) return;
     if (!result.ok) {
       setError(result.error ?? t('import.failed'));
       notify(result.error ?? t('import.failed'));
@@ -351,6 +385,20 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
           )}
           {conversionNote && <p className="hint-line">{conversionNote}</p>}
           {preview.kind === 'credit' && <p className="hint-line">{t('import.creditHint')}</p>}
+
+          {preview.dateOrder && (
+            <label className="labeled-input">
+              <span>{t('import.dateOrder')}</span>
+              <select className="text-input" value={preview.dateOrder} onChange={(event) => handleDateOrder(event.target.value as DateOrder)}>
+                <option value="dmy">{t('import.dateDmy')}</option>
+                <option value="mdy">{t('import.dateMdy')}</option>
+              </select>
+            </label>
+          )}
+          <label className="dialog-check">
+            <input type="checkbox" checked={preview.inverted} onChange={(event) => handleInvert(event.target.checked)} />
+            <span>{t('import.invertSigns')}</span>
+          </label>
 
           <div className="import-toolbar">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAllSelected(true)}>

@@ -27,6 +27,8 @@ export interface LoadedProfiles {
   users: UserProfile[];
   activeUserId: string | null;
   migratedLegacy: boolean;
+  /** Listed users whose saved data is missing here or cannot be read. Never dropped silently. */
+  unreadableIds: string[];
 }
 
 export function userStateKey(id: string): string {
@@ -79,7 +81,7 @@ export function removeProfileState(storage: StorageLike, id: string): void {
   storage.removeItem(userStateKey(id));
 }
 
-function readProfileState(storage: StorageLike, id: string): AppState | null {
+export function readProfileState(storage: StorageLike, id: string): AppState | null {
   const raw = storage.getItem(userStateKey(id));
   if (!raw) return null;
   try {
@@ -93,26 +95,28 @@ export function loadProfiles(storage: StorageLike): LoadedProfiles {
   const index = parseProfilesIndex(storage.getItem(PROFILES_INDEX_KEY));
   if (index) {
     const users: UserProfile[] = [];
+    const unreadableIds: string[] = [];
     for (const id of index.order) {
       const state = readProfileState(storage, id);
-      if (state && state.settings.onboarded) users.push({ id, state });
+      if (!state) unreadableIds.push(id);
+      else if (state.settings.onboarded) users.push({ id, state });
     }
     const activeUserId = index.activeUserId && users.some((user) => user.id === index.activeUserId) ? index.activeUserId : null;
-    return { users, activeUserId, migratedLegacy: false };
+    return { users, activeUserId, migratedLegacy: false, unreadableIds };
   }
 
   try {
     const raw = storage.getItem(LEGACY_STORAGE_KEY);
-    if (!raw) return { users: [], activeUserId: null, migratedLegacy: false };
+    if (!raw) return { users: [], activeUserId: null, migratedLegacy: false, unreadableIds: [] };
     const state = sanitizeState(JSON.parse(raw));
-    if (!state || !state.settings.onboarded) return { users: [], activeUserId: null, migratedLegacy: false };
+    if (!state || !state.settings.onboarded) return { users: [], activeUserId: null, migratedLegacy: false, unreadableIds: [] };
     const id = createProfileId();
     const users = [{ id, state }];
     saveProfileState(storage, id, state);
     saveProfilesIndex(storage, { version: PROFILES_INDEX_VERSION, activeUserId: id, order: [id] });
     storage.removeItem(LEGACY_STORAGE_KEY);
-    return { users, activeUserId: id, migratedLegacy: true };
+    return { users, activeUserId: id, migratedLegacy: true, unreadableIds: [] };
   } catch {
-    return { users: [], activeUserId: null, migratedLegacy: false };
+    return { users: [], activeUserId: null, migratedLegacy: false, unreadableIds: [] };
   }
 }

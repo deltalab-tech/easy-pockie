@@ -3,6 +3,23 @@ import { addDays, addMonthsClamped, parseISO } from './date';
 import { convertCurrency, feeModeOf, feeOf, hasOperationFields, netOperationAmount, rateOrOne, transferAmounts } from './exchange';
 import { tr, type MessageKey } from './i18n';
 
+export function occurrenceKey(entry: Pick<Entry, 'recurringId' | 'recurrenceDate' | 'date'>): string {
+  return `${entry.recurringId}|${entry.recurrenceDate ?? entry.date}`;
+}
+
+export function isSkippedOccurrence(rec: Pick<Recurring, 'skippedDates'>, date: string): boolean {
+  return rec.skippedDates?.includes(date) ?? false;
+}
+
+/** Remembers the removed occurrences so automations do not create them again. */
+export function skipOccurrences(recurring: Recurring[], removed: Entry[]): Recurring[] {
+  return recurring.map((rec) => {
+    const dates = removed.filter((entry) => entry.recurringId === rec.id).map((entry) => entry.recurrenceDate ?? entry.date);
+    if (dates.length === 0) return rec;
+    return { ...rec, skippedDates: Array.from(new Set([...(rec.skippedDates ?? []), ...dates])).sort() };
+  });
+}
+
 export const FREQUENCIES: RepeatFrequency[] = ['daily', 'weekly', 'monthly', 'yearly'];
 
 const FREQUENCY_KEYS: Record<RepeatFrequency, MessageKey> = {
@@ -130,7 +147,7 @@ export function recurringEntriesForRange(
   now: number,
 ): Entry[] {
   const windowEnd = recurringMaterializationWindow(rec, todayISOValue);
-  const dates = recurringOccurrenceDates(rec, fromExclusiveISO, windowEnd);
+  const dates = recurringOccurrenceDates(rec, fromExclusiveISO, windowEnd).filter((date) => !isSkippedOccurrence(rec, date));
   return dates.map((date) => {
     const entry = createEntryFromRecurring(rec, date, state, now);
     entry.status = date > todayISOValue ? 'pending' : 'confirmed';
@@ -168,6 +185,7 @@ export function createEntryFromRecurring(rec: Recurring, date: string, state: Ap
       tags: [...rec.tags],
       rate: currency === rec.currency ? rate : rates[currency] ?? 1,
       recurringId: rec.id,
+      recurrenceDate: date,
       createdAt: now,
       updatedAt: now,
     };
@@ -199,6 +217,7 @@ export function createEntryFromRecurring(rec: Recurring, date: string, state: Ap
     rateDate: date,
     rateSource: ratesSource || 'Saved rates',
     recurringId: rec.id,
+    recurrenceDate: date,
     createdAt: now,
     updatedAt: now,
   };
@@ -225,7 +244,7 @@ export function applyDueRecurring(state: AppState, todayISO: string, now: number
   const existingKeys = new Set(
     state.entries
       .filter((entry) => entry.recurringId)
-      .map((entry) => `${entry.recurringId}|${entry.date}`),
+      .map(occurrenceKey),
   );
   let changed = false;
   const recurring: Recurring[] = state.recurring.map((rec) => {
@@ -236,7 +255,7 @@ export function applyDueRecurring(state: AppState, todayISO: string, now: number
     changed = true;
     for (const date of result.dates) {
       const key = `${rec.id}|${date}`;
-      if (existingKeys.has(key)) continue;
+      if (existingKeys.has(key) || isSkippedOccurrence(rec, date)) continue;
       existingKeys.add(key);
       newEntries.push(createEntryFromRecurring(rec, date, state, now));
     }
@@ -264,7 +283,7 @@ export function upcomingOccurrences(
     let guard = 0;
     while (cursor <= endISO && guard < 400 && out.length < limit) {
       if (rec.endDate && cursor > rec.endDate) break;
-      out.push({ rec, date: cursor });
+      if (!isSkippedOccurrence(rec, cursor)) out.push({ rec, date: cursor });
       cursor = advanceOccurrence(cursor, rec.frequency, rec.interval, anchorDay);
       guard++;
     }

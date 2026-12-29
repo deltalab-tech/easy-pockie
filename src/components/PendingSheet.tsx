@@ -28,13 +28,13 @@ export function PendingSheet({
     [entries],
   );
 
-  const resolve = (entry: Entry, status: 'confirmed' | 'not_done') => {
-    store.setEntryStatus(entry.id, status);
+  const resolve = async (entry: Entry, status: 'confirmed' | 'not_done') => {
+    if (!(await store.setEntryStatus(entry.id, status))) return;
     notify(t(status === 'confirmed' ? 'pending.confirmedToast' : 'pending.notDoneToast'));
   };
 
   const confirmAll = () => {
-    for (const entry of sorted) store.setEntryStatus(entry.id, 'confirmed');
+    for (const entry of sorted) void store.setEntryStatus(entry.id, 'confirmed');
     notify(t('pending.confirmAllToast'));
   };
 

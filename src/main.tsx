@@ -15,3 +15,11 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
     navigator.serviceWorker.register(swUrl).catch(() => undefined);
   });
 }
+
+// After a new release, a tab still running the old one may ask for a screen that no longer exists.
+window.addEventListener('vite:preloadError', () => {
+  const key = 'easy-pockie.reloaded';
+  if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem(key) ?? 0) < 60_000) return;
+  sessionStorage.setItem(key, String(Date.now()));
+  window.location.reload();
+});

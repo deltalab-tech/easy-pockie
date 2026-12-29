@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Account, AppState, Entry, Settings } from '../types';
 import { createInitialState } from '../data/defaults';
 import { buildInstallmentEntries, installmentDescription, splitInstallmentAmounts } from './installments';
+import { AI_CONSENT_VERSION } from './ai';
 import { applyDueCardInvoices, closingDateInMonth, invoiceTotalForClosing, latestClosingDate } from './creditCard';
 import { feeModeOf, transferAmounts } from './exchange';
 import { createEntryFromRecurring } from './recurring';
@@ -161,7 +162,7 @@ describe('credit card invoices', () => {
     expect(invoiceTotalForClosing(account, entries, '2026-03-10')).toBe(130);
   });
 
-  it('schedules one pending payment transfer on the closing date', () => {
+  it('schedules one pending payment transfer on the due date', () => {
     const state = makeState({
       entries: [makeEntry({ id: 'a', date: '2026-02-15', amount: 100 }), makeEntry({ id: 'b', date: '2026-03-05', amount: 50 })],
     });
@@ -176,7 +177,7 @@ describe('credit card invoices', () => {
       amount: 150,
       currency: 'BRL',
       toAmount: 150,
-      date: '2026-03-10',
+      date: '2026-03-17',
       createdAt: 555,
     });
     expect(first.state.accounts.find((account) => account.id === 'card')?.lastScheduledInvoice).toBe('2026-03-10');
@@ -204,9 +205,9 @@ describe('credit card invoices', () => {
     const scheduled = later.state.entries.filter((entry) => entry.invoiceKey);
     expect(scheduled.map((entry) => [entry.invoiceKey, entry.amount, entry.date])).toEqual(
       expect.arrayContaining([
-        ['card:2026-03-10', 100, '2026-03-10'],
-        ['card:2026-04-10', 50, '2026-04-10'],
-        ['card:2026-05-10', 25, '2026-05-10'],
+        ['card:2026-03-10', 100, '2026-03-17'],
+        ['card:2026-04-10', 50, '2026-04-17'],
+        ['card:2026-05-10', 25, '2026-05-17'],
       ]),
     );
     expect(later.state.accounts.find((account) => account.id === 'card')?.lastScheduledInvoice).toBe('2026-05-10');
@@ -225,7 +226,8 @@ describe('credit card invoices', () => {
     const state = makeState();
     const raw = {
       ...state,
-      settings: { ...state.settings, virtualKeypad: false, aiReceiptConsent: true, aiConsistencyConsent: true },
+      settings: { ...state.settings, virtualKeypad: false, aiReceiptConsent: true,
+        aiConsentVersion: AI_CONSENT_VERSION, aiConsistencyConsent: true },
       accounts: [
         { ...state.accounts[0], statementClosingDay: 12, linkedAccountId: 'card' },
         { ...state.accounts[1], statementClosingDay: 40, paymentDueDay: 17, linkedAccountId: 'card' },
@@ -241,7 +243,7 @@ describe('credit card invoices', () => {
     expect(clean?.settings.aiReceiptConsent).toBe(true);
     expect(clean?.settings.aiConsistencyConsent).toBe(true);
     expect(clean?.settings.aiEvaluationConsent).toBe(false);
-    const cleanSettings = sanitizeSettings({ virtualKeypad: false, aiConsistencyConsent: true } as Partial<Settings>);
+    const cleanSettings = sanitizeSettings({ virtualKeypad: false, aiConsistencyConsent: true, aiConsentVersion: AI_CONSENT_VERSION } as Partial<Settings>);
     expect(cleanSettings.virtualKeypad).toBe(false);
     expect(cleanSettings.aiConsistencyConsent).toBe(true);
     expect(clean?.accounts[0].statementClosingDay).toBeUndefined();

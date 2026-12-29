@@ -21,7 +21,7 @@ import { uid } from '../lib/stats';
 import { convertCurrency, feeModeOf, netOperationAmount, rateOrOne, transferAmounts } from '../lib/exchange';
 import { buildInstallmentEntries, MAX_INSTALLMENTS, splitInstallmentAmounts } from '../lib/installments';
 import { resolveDatedRates } from '../lib/rates';
-import { aiConfigProblem, callAi, aiErrorText } from '../lib/ai';
+import { aiConsentMessage, aiConfigProblem, callAi, aiErrorText } from '../lib/ai';
 import { buildReceiptMessages, parseReceiptDraft } from '../lib/receipt';
 import { guessCategoryId } from '../lib/categorize';
 import { compressReceiptImage } from '../lib/receiptImage';
@@ -666,7 +666,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     setReceiptError('');
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const value = evaluateExpression(expression);
     if (value === null || value <= 0) {
       setError(t('entrySheet.errorAmount'));
@@ -761,6 +761,8 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     };
     if (location.trim()) nextEntry.location = location.trim();
     if (entry?.recurringId) nextEntry.recurringId = entry.recurringId;
+    if (entry?.recurringId) nextEntry.recurrenceDate = entry.recurrenceDate ?? entry.date;
+    if (entry?.invoiceKey) nextEntry.invoiceKey = entry.invoiceKey;
     if (entry?.importRef) nextEntry.importRef = entry.importRef;
     if (entry?.importId) nextEntry.importId = entry.importId;
     if (entry?.installmentGroupId && entry.installmentNumber && entry.installmentCount) {
@@ -862,8 +864,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
           })
         : [nextEntry];
 
-    const finalizeSavedEntry = () => {
-      for (const item of entriesToSave) store.saveEntry(item);
+    const saveReceiptChanges = () => {
       if (receiptToSave) store.saveReceipt(receiptToSave);
       if (removedReceiptId && removedReceiptId !== receiptToSave?.id) store.deleteReceipt(removedReceiptId);
     };
@@ -899,12 +900,12 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       if (nextEntry.toOpAmount !== undefined) rec.toOpAmount = nextEntry.toOpAmount;
       if (type === 'transfer' && toAccount) rec.toAccountId = toAccount.id;
       nextEntry.recurringId = recId;
-      store.createRecurringSeries(rec, nextEntry);
-      if (receiptToSave) store.saveReceipt(receiptToSave);
-      if (removedReceiptId && removedReceiptId !== receiptToSave?.id) store.deleteReceipt(removedReceiptId);
+      if (!(await store.createRecurringSeries(rec, nextEntry))) return;
+      saveReceiptChanges();
       recurringCreated = true;
     } else {
-      finalizeSavedEntry();
+      if (!(await store.saveEntries(entriesToSave))) return;
+      saveReceiptChanges();
       if (entry?.recurringId && linkedRecurring && repeat !== 'none') {
         const recurrenceChanged =
           repeat !== linkedRecurring.frequency ||
@@ -979,15 +980,15 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     else setConfirmDelete(true);
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!entry) return;
-    store.deleteEntryScope(entry.id, 'single');
     setConfirmDelete(false);
+    if (!(await store.deleteEntryScope(entry.id, 'single'))) return;
     notify?.(t('entrySheet.deleted'));
     onClose();
   };
 
-  const handleDeleteScope = (scope: string) => {
+  const handleDeleteScope = async (scope: string) => {
     if (!entry) return;
     const resolvedScope: 'single' | 'following' | 'all' =
       scope === 'all' && hasInstallmentScope ? 'all' : scope === 'following' ? 'following' : 'single';
@@ -997,9 +998,9 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         : resolvedScope === 'following'
           ? deleteFollowingEntries.length
           : 1;
-    store.deleteEntryScope(entry.id, resolvedScope);
     setDeleteScopeOpen(false);
     setConfirmDelete(false);
+    if (!(await store.deleteEntryScope(entry.id, resolvedScope))) return;
     notify?.(count > 1 ? t('entrySheet.deletedMany', { count }) : t('entrySheet.deleted'));
     onClose();
   };
@@ -1721,7 +1722,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       <ConsentDialog
         open={receiptConsentTarget !== null}
         title={t('consent.receiptTitle')}
-        message={t('consent.receiptMessage')}
+        message={aiConsentMessage(settings, 'receipt')}
         checkboxLabel={t('consent.dontShowAgain')}
         confirmLabel={t('consent.confirmReceipt')}
         onCancel={() => setReceiptConsentTarget(null)}

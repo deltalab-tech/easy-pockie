@@ -108,10 +108,10 @@ export function RecurringSheet({
   const futureEntries = state.entries.filter((entry) => entry.recurringId === rec.id && entry.date >= today);
   const futureFrom = futureEntries.length > 0 ? futureEntries.map((entry) => entry.date).sort()[0] : rec.nextDate;
 
-  const handleDeleteScope = (scope: string) => {
+  const handleDeleteScope = async (scope: string) => {
     const includeFuture = scope === 'withFuture';
-    deleteRecurringWithScope(rec.id, includeFuture);
     setConfirmDelete(false);
+    if (!(await deleteRecurringWithScope(rec.id, includeFuture))) return;
     notify(includeFuture ? t('recurring.deletedWithFuture', { count: futureEntries.length }) : t('recurring.deleted'));
     onClose();
   };

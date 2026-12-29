@@ -3,7 +3,7 @@ import type { AiProvider } from '../types';
 import { useStore } from '../store';
 import { useT } from '../lib/i18n';
 import { areMoneyValuesHidden, formatMoney } from '../lib/currencies';
-import { aiConfigProblem, aiErrorText, callAi, testAiConnection } from '../lib/ai';
+import { aiConfigProblem, aiConsentMessage, aiErrorText, callAi, testAiConnection } from '../lib/ai';
 import {
   accountMetrics,
   buildAccountReviewMessages,
@@ -405,7 +405,7 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
       <ConsentDialog
         open={consentTarget !== null}
         title={t('consent.analysisTitle')}
-        message={t('consent.analysisMessage')}
+        message={aiConsentMessage(settings, 'analysis')}
         checkboxLabel={t('consent.dontShowAgain')}
         confirmLabel={t('consent.confirmAnalysis')}
         onCancel={() => setConsentTarget(null)}

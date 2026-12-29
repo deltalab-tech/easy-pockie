@@ -211,3 +211,47 @@ export async function verifyBiometricCredential(credentialId: string): Promise<b
     return false;
   }
 }
+
+export const MAX_PIN_ATTEMPTS = 5;
+export const PIN_COOLDOWN_MS = 30_000;
+
+export interface LockAttempts {
+  failed: number;
+  blockedUntil: number;
+}
+
+type AttemptStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+const lockAttemptsKey = (userId: string) => `financas.easy-pockie.lock.${userId}`;
+
+/** Kept in storage so reloading the page does not reset the count or the waiting time. */
+export function loadLockAttempts(storage: AttemptStorage, userId: string, now = Date.now()): LockAttempts {
+  try {
+    const data = JSON.parse(storage.getItem(lockAttemptsKey(userId)) ?? 'null') as Partial<LockAttempts> | null;
+    const failed = Number(data?.failed) || 0;
+    // Never longer than one cooldown, even if the device clock was moved back.
+    const blockedUntil = Math.min(Number(data?.blockedUntil) || 0, now + PIN_COOLDOWN_MS);
+    return { failed, blockedUntil: blockedUntil > now ? blockedUntil : 0 };
+  } catch {
+    return { failed: 0, blockedUntil: 0 };
+  }
+}
+
+export function registerFailedAttempt(storage: AttemptStorage, userId: string, now = Date.now()): LockAttempts {
+  const failed = loadLockAttempts(storage, userId, now).failed + 1;
+  const next = failed >= MAX_PIN_ATTEMPTS ? { failed: 0, blockedUntil: now + PIN_COOLDOWN_MS } : { failed, blockedUntil: 0 };
+  try {
+    storage.setItem(lockAttemptsKey(userId), JSON.stringify(next));
+  } catch {
+    // Without storage the limit still applies while the screen is open.
+  }
+  return next;
+}
+
+export function clearLockAttempts(storage: AttemptStorage, userId: string): void {
+  try {
+    storage.removeItem(lockAttemptsKey(userId));
+  } catch {
+    // Nothing to clear.
+  }
+}

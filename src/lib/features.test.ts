@@ -282,7 +282,7 @@ describe('statement import', () => {
     const refs = assignImportRefs(duplicates);
     expect(refs[0]).not.toBe(refs[1]);
     expect(new Set(refs).size).toBe(2);
-    expect(statementImportRef({ date: '2026-03-05', description: 'X', amount: -1, externalId: 'FIT-9' })).toBe('ofx:FIT-9');
+    expect(statementImportRef({ date: '2026-03-05', description: 'X', amount: -1, externalId: 'FIT-9' })).toBe('ofx:FIT-9:2026-03-05:-1.00');
     expect(assignImportRefs(duplicates).slice(0, 1)).toEqual(refs.slice(0, 1));
   });
 

@@ -11,12 +11,18 @@ export interface ParsedTransaction {
   categoryHint?: string;
 }
 
+export type DateOrder = 'dmy' | 'mdy';
+
 export interface ParsedStatement {
   format: 'ofx' | 'csv';
   transactions: ParsedTransaction[];
   currency?: string;
   accountId?: string;
   guessedKind: StatementKind;
+  /** Day/month order used for dates such as 03/04/2026; absent when the file has no such dates. */
+  dateOrder?: DateOrder;
+  /** Card bills usually list purchases as positive amounts, so signs must be flipped. */
+  invertSuggested?: boolean;
 }
 
 const DECIMAL_PATTERN = /[-+]?\d/;
@@ -42,6 +48,13 @@ function ofxTag(block: string, tag: string): string | undefined {
   return match ? collapse(match[1]) : undefined;
 }
 
+/** OFX amounts have a decimal mark but no thousands separator, so "12.345" is never 12345. */
+function parseOfxAmount(raw: string | undefined): number | null {
+  const text = (raw ?? '').replace(/\s/g, '');
+  if (/^[-+]?\d*[.,]?\d+$|^[-+]?\d+[.,]$/.test(text)) return Number(text.replace(',', '.'));
+  return parseLocalizedNumber(raw);
+}
+
 function parseOfx(text: string, fileName: string): ParsedStatement {
   const blocks = text
     .split(/<STMTTRN>/i)
@@ -50,7 +63,7 @@ function parseOfx(text: string, fileName: string): ParsedStatement {
   const transactions: ParsedTransaction[] = [];
   for (const block of blocks) {
     const date = normalizeFlexibleDate(ofxTag(block, 'DTPOSTED'));
-    const amount = parseLocalizedNumber(ofxTag(block, 'TRNAMT'));
+    const amount = parseOfxAmount(ofxTag(block, 'TRNAMT'));
     if (!date || amount === null || amount === 0) continue;
     const name = ofxTag(block, 'NAME') ?? ofxTag(block, 'PAYEE');
     const memo = ofxTag(block, 'MEMO');
@@ -152,6 +165,7 @@ interface ColumnMap {
   credit?: number;
   type?: number;
   category?: number;
+  destination?: number;
 }
 
 function headerKey(value: string): string {
@@ -174,11 +188,12 @@ function mapColumns(header: string[]): ColumnMap | null {
   const date = find((key) => !/vencimento|due|fechamento|closing|validade|fallig|faellig/.test(key) && /(^|\s)(data|date|fecha|dt|datum)(\s|$)|data (da |de )?(compra|lancamento|transacao|movimento)|transaction date|posting date/.test(key));
   if (date === undefined) return null;
   const category = find((key) => /categoria|category|kategorie|categorie/.test(key));
-  const description = find((key) => /descricao|description|estabelecimento|lancamento|historico|memo|title|titulo|merchant|payee|detalhe|referencia|movimentacao|descrizione|beschreibung|libelle/.test(key));
+  const description = find((key) => /descricao|description|descripcion|estabelecimento|lancamento|historico|memo|title|titulo|merchant|payee|detalhe|referencia|movimentacao|descrizione|beschreibung|libelle/.test(key));
   const type = find((key) => /(^|\s)(tipo|type|natureza|typ)(\s|$)/.test(key));
   const debit = find((key) => /debito|debit|saida|outflow|ausgabe|soll|addebito|uscita/.test(key));
   const credit = find((key) => /credito|credit|entrada|inflow|einnahme|haben|accredito|entrata/.test(key));
   const amount = find((key) => /valor|amount|value|montante|importe|quantia|betrag|montant|importo/.test(key) && !/saldo|balance|taxa|fee|gebuhren/.test(key));
+  const destination = find((key) => /^(conta destino|destination account|cuenta destino|zielkonto|compte de destination|conto di destinazione)$/.test(key));
   if (amount === undefined && debit === undefined && credit === undefined) return null;
   const map: ColumnMap = { date };
   if (description !== undefined) map.description = description;
@@ -187,6 +202,7 @@ function mapColumns(header: string[]): ColumnMap | null {
   if (credit !== undefined) map.credit = credit;
   if (type !== undefined) map.type = type;
   if (category !== undefined) map.category = category;
+  if (destination !== undefined) map.destination = destination;
   return map;
 }
 
@@ -263,9 +279,25 @@ function detectPositionalColumns(rows: string[][]): ColumnMap | null {
   return map;
 }
 
-function transactionFromRow(row: string[], columns: ColumnMap, currencyHint?: string): ParsedTransaction | null {
-  const dateCell = row[columns.date];
-  const date = normalizeFlexibleDate(dateCell);
+/** Decides one order for the whole file: an unambiguous date settles the ambiguous ones. */
+function detectDateOrder(cells: string[], fallback: DateOrder): DateOrder | undefined {
+  let dmy = 0;
+  let mdy = 0;
+  let numeric = 0;
+  for (const cell of cells) {
+    const match = cell.trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/);
+    if (!match) continue;
+    numeric++;
+    if (Number(match[1]) > 12) dmy++;
+    else if (Number(match[2]) > 12) mdy++;
+  }
+  if (numeric === 0) return undefined;
+  if (dmy === mdy) return fallback;
+  return dmy > mdy ? 'dmy' : 'mdy';
+}
+
+function transactionFromRow(row: string[], columns: ColumnMap, dateOrder?: DateOrder): ParsedTransaction | null {
+  const date = normalizeFlexibleDate(row[columns.date], undefined, dateOrder);
   if (!date) return null;
   let amount: number | null = null;
   if (columns.amount !== undefined) {
@@ -279,7 +311,9 @@ function transactionFromRow(row: string[], columns: ColumnMap, currencyHint?: st
   if (amount === null || !Number.isFinite(amount) || amount === 0) return null;
   if (columns.type !== undefined && amount > 0) {
     const typeText = normalizeText(row[columns.type] ?? '');
-    if (/debit|saida|expense|compra|gasto|outflow/.test(typeText)) amount = -amount;
+    if (/debit|saida|expense|compra|gasto|outflow|despesa|ausgabe|depense|spesa|uscita/.test(typeText)) amount = -amount;
+    // Our own export: a transfer leaves the account it is listed under.
+    else if (columns.destination !== undefined && (row[columns.destination] ?? '').trim()) amount = -amount;
   }
   let description = columns.description !== undefined ? collapse(row[columns.description] ?? '') : '';
   const categoryHint = columns.category !== undefined ? collapse(row[columns.category] ?? '') : undefined;
@@ -289,7 +323,7 @@ function transactionFromRow(row: string[], columns: ColumnMap, currencyHint?: st
   return tx;
 }
 
-function parseCsv(text: string, fileName: string): ParsedStatement {
+function parseCsv(text: string, fileName: string, options: ParseOptions): ParsedStatement {
   const clean = text.replace(/^\uFEFF/, '');
   const delimiter = detectDelimiter(clean);
   const rows = parseDelimited(clean, delimiter);
@@ -313,21 +347,42 @@ function parseCsv(text: string, fileName: string): ParsedStatement {
     }
   }
   const transactions: ParsedTransaction[] = [];
+  let dateOrder: DateOrder | undefined;
   if (columns) {
+    const dateColumn = columns.date;
+    // The app's own English export writes MM/DD/YYYY.
+    const ownEnglish = rows[0]?.some((cell) => headerKey(cell) === 'main currency amount');
+    const detected = detectDateOrder(
+      rows.slice(startIndex).map((row) => row[dateColumn] ?? ''),
+      ownEnglish ? 'mdy' : (options.defaultDateOrder ?? 'dmy'),
+    );
+    dateOrder = detected && (options.dateOrder ?? detected);
     for (let index = startIndex; index < rows.length; index++) {
-      const tx = transactionFromRow(rows[index], columns);
+      const tx = transactionFromRow(rows[index], columns, dateOrder);
       if (tx) transactions.push(tx);
     }
   }
   const headerText = rows.slice(0, 3).flat().map(headerKey).join(' ');
   const creditHint = /cartao|cartão|fatura|credit card|cartao de credito/.test(normalizeText(`${fileName} ${headerText}`).replace(/\s+/g, ' '));
-  return { format: 'csv', transactions, guessedKind: creditHint ? 'credit' : 'bank' };
+  const statement: ParsedStatement = { format: 'csv', transactions, guessedKind: creditHint ? 'credit' : 'bank' };
+  if (dateOrder) statement.dateOrder = dateOrder;
+  const signsKnown = columns !== null && (columns.type !== undefined || columns.amount === undefined);
+  const positives = transactions.filter((tx) => tx.amount > 0).length;
+  statement.invertSuggested = !signsKnown && positives > transactions.length / 2;
+  return statement;
 }
 
-export function parseStatement(text: string, fileName = ''): ParsedStatement {
+export interface ParseOptions {
+  /** Order picked by the user, overriding detection. */
+  dateOrder?: DateOrder;
+  /** Order assumed when no date in the file settles it. */
+  defaultDateOrder?: DateOrder;
+}
+
+export function parseStatement(text: string, fileName = '', options: ParseOptions = {}): ParsedStatement {
   const clean = text.replace(/^\uFEFF/, '');
   if (/<OFX|<STMTTRN/i.test(clean)) return parseOfx(clean, fileName);
-  return parseCsv(clean, fileName);
+  return parseCsv(clean, fileName, options);
 }
 
 export function guessStatementKind(fileName: string): StatementKind {
@@ -344,9 +399,16 @@ function hashText(value: string): string {
 }
 
 export function statementImportRef(tx: ParsedTransaction, occurrence = 0): string {
-  if (tx.externalId) return `ofx:${tx.externalId}`;
+  // Some banks reuse the same FITID, so the date and amount are part of the reference.
+  if (tx.externalId) return `ofx:${tx.externalId}:${tx.date}:${tx.amount.toFixed(2)}`;
   const description = normalizeText(tx.description).slice(0, 80);
   return `csv:${tx.date}:${tx.amount.toFixed(2)}:${hashText(description)}:${occurrence}`;
+}
+
+/** Also recognizes entries imported before references carried the date and amount. */
+export function isAlreadyImported(tx: ParsedTransaction, ref: string, entries: Entry[]): boolean {
+  const legacyRef = tx.externalId ? `ofx:${tx.externalId}` : null;
+  return entries.some((entry) => entry.importRef === ref || (legacyRef !== null && entry.importRef === legacyRef && entry.date === tx.date));
 }
 
 export function assignImportRefs(transactions: ParsedTransaction[]): string[] {
