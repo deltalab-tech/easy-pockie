@@ -145,7 +145,7 @@ export function Dashboard({
         </div>
       </section>
 
-      <section className="card cashflow-teaser">
+      <section className={`card cashflow-teaser ${lts ? '' : 'wide'}`}>
         <div className="card-head">
           <div>
             <h2>{t('dashboard.cashflowTitle')}</h2>

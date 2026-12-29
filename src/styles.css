@@ -4493,7 +4493,8 @@ button.cf-upcoming-row:active {
   .dashboard-screen > .sample-banner,
   .dashboard-screen > .month-nav,
   .dashboard-screen > .hero-card,
-  .dashboard-screen > .summary-grid {
+  .dashboard-screen > .summary-grid,
+  .dashboard-screen > .cashflow-teaser.wide {
     grid-column: 1 / -1;
   }
 
