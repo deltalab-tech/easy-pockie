@@ -1,5 +1,6 @@
 import type { AppState, Entry } from '../types';
 import { accountBalances, totalBalanceMain } from './stats';
+import { ledgerState } from './investments';
 import { budgetStatuses, entryMainAmount } from './budgets';
 import { addMonthsToKey, currentMonthKey, todayISO } from './date';
 import { formatMoney, formatMoneyValue } from './currencies';
@@ -197,7 +198,7 @@ export function detectLocalIssues(state: AppState, options: { raw?: boolean } = 
       source: 'local',
     });
   }
-  const balances = accountBalances(state.accounts, state.entries);
+  const balances = accountBalances(state.accounts, ledgerState(state).entries);
   for (const account of state.accounts) {
     if (account.archived) continue;
     const balance = balances[account.id] ?? 0;
@@ -243,7 +244,8 @@ export function detectLocalIssues(state: AppState, options: { raw?: boolean } = 
   return issues;
 }
 
-export function accountMetrics(state: AppState): EvaluationMetrics {
+export function accountMetrics(source: AppState): EvaluationMetrics {
+  const state = ledgerState(source);
   const lang = state.settings.language;
   const balances = accountBalances(state.accounts, state.entries);
   const categories = new Map(state.categories.map((category) => [category.id, category]));

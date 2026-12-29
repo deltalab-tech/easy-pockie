@@ -19,21 +19,27 @@ import { StorageNotices } from './components/StorageNotices';
 import { ValuesVisibilityProvider } from './components/ValuesVisibility';
 import { Icon, type IconName } from './components/Icons';
 import type { AnalysisSection } from './screens/AnalysisScreen';
+import type { OverviewSection } from './components/OverviewTabs';
 
 const Onboarding = lazy(() => import('./screens/Onboarding').then((module) => ({ default: module.Onboarding })));
 const Planning = lazy(() => import('./screens/Planning').then((module) => ({ default: module.Planning })));
+const Investments = lazy(() => import('./screens/Investments').then((module) => ({ default: module.Investments })));
 const AnalysisScreen = lazy(() => import('./screens/AnalysisScreen').then((module) => ({ default: module.AnalysisScreen })));
 const More = lazy(() => import('./screens/More').then((module) => ({ default: module.More })));
 
-export type TabId = 'dashboard' | 'entries' | 'planning' | 'charts' | 'cashflow' | 'accounts' | 'more';
+export type TabId = OverviewSection | 'entries' | AnalysisSection | 'investments' | 'more';
 
 const isAnalysis = (tab: TabId): tab is AnalysisSection => tab === 'charts' || tab === 'cashflow' || tab === 'accounts';
+const isOverview = (tab: TabId): tab is OverviewSection => tab === 'dashboard' || tab === 'budgets' || tab === 'recurring';
+
+/** Menu item that stands for each screen. */
+const navItemOf = (tab: TabId): TabId => (isAnalysis(tab) ? 'charts' : isOverview(tab) ? 'dashboard' : tab);
 
 const NAV_ITEMS: Array<{ id: TabId; labelKey: MessageKey; icon: IconName }> = [
   { id: 'dashboard', labelKey: 'nav.dashboard', icon: 'home' },
   { id: 'entries', labelKey: 'nav.entries', icon: 'list' },
-  { id: 'planning', labelKey: 'nav.planning', icon: 'target' },
   { id: 'charts', labelKey: 'nav.charts', icon: 'chart' },
+  { id: 'investments', labelKey: 'nav.investments', icon: 'lineChart' },
   { id: 'more', labelKey: 'nav.more', icon: 'grid' },
 ];
 
@@ -54,6 +60,7 @@ function MainApp() {
   const [tab, setTab] = useState<TabId>('dashboard');
   const [monthKey, setMonthKey] = useState(currentMonthKey());
   const [entriesMonth, setEntriesMonth] = useState<string | 'all'>(currentMonthKey());
+  const [openAssetId, setOpenAssetId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
@@ -153,6 +160,11 @@ function MainApp() {
   };
 
   const openEditEntry = (entry: Entry) => {
+    if (entry.investment) {
+      setOpenAssetId(entry.investment.assetId);
+      setTab('investments');
+      return;
+    }
     setEditingEntry(entry);
     setSheetOpen(true);
   };
@@ -219,7 +231,7 @@ function MainApp() {
           </button>
         </div>
       )}
-      <main className="app-main" key={isAnalysis(tab) ? 'analysis' : tab}>
+      <main className="app-main" key={navItemOf(tab)}>
         <Suspense fallback={null}>
         {tab === 'dashboard' && (
           <Dashboard
@@ -231,7 +243,8 @@ function MainApp() {
           />
         )}
         {tab === 'entries' && <Entries month={entriesMonth} setMonth={setEntriesMonth} onEditEntry={openEditEntry} notify={notify} />}
-        {tab === 'planning' && <Planning monthKey={monthKey} setMonthKey={setMonthKey} notify={notify} />}
+        {(tab === 'budgets' || tab === 'recurring') && <Planning section={tab} onChangeSection={setTab} monthKey={monthKey} setMonthKey={setMonthKey} notify={notify} />}
+        {tab === 'investments' && <Investments openAssetId={openAssetId} onOpenAsset={setOpenAssetId} notify={notify} />}
         {isAnalysis(tab) && (
           <AnalysisScreen
             section={tab}
@@ -259,9 +272,9 @@ function MainApp() {
           <button
             key={item.id}
             type="button"
-            className={`nav-item ${tab === item.id || (item.id === 'charts' && isAnalysis(tab)) ? 'active' : ''}`}
+            className={`nav-item ${navItemOf(tab) === item.id ? 'active' : ''}`}
             onClick={() => setTab(item.id)}
-            aria-current={tab === item.id || (item.id === 'charts' && isAnalysis(tab)) ? 'page' : undefined}
+            aria-current={navItemOf(tab) === item.id ? 'page' : undefined}
           >
             <Icon name={item.icon} size={22} />
             <span>{t(item.labelKey)}</span>

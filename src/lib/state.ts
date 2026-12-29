@@ -1,8 +1,9 @@
 import { sanitizeBackupKey } from './backupCrypto';
-import type { Account, AiProvider, AppState, Budget, Category, Entry, FeeMode, ImportRecord, Receipt, Recurring, Settings, Tag, ThemeMode } from '../types';
+import type { Account, AiProvider, AppState, AssetPrice, Budget, Category, Entry, FeeMode, ImportRecord, InvestmentAsset, InvestmentOperation, Receipt, Recurring, Settings, Tag, ThemeMode } from '../types';
 import { DEFAULT_SETTINGS } from '../data/defaults';
 import { defaultRatesFor } from './currencies';
 import { normalizeEntryStatus } from './entryStatus';
+import { ASSET_KINDS, OPERATION_KINDS, withClosings } from './investments';
 import { normalizeLanguage } from './i18n';
 import { AI_CONSENT_VERSION } from './ai';
 import { normalizeAutoLockDelay } from './appLock';
@@ -325,11 +326,82 @@ function sanitizeImport(raw: unknown): ImportRecord | null {
   };
 }
 
+function sanitizePrice(raw: unknown): AssetPrice | null {
+  if (!isRecord(raw) || !isIsoDate(raw.date) || typeof raw.price !== 'number' || !Number.isFinite(raw.price) || raw.price < 0) return null;
+  const next: AssetPrice = { date: raw.date, price: raw.price };
+  const rate = positiveFinite(raw.rate);
+  if (rate) next.rate = rate;
+  if (raw.manual === true) next.manual = true;
+  return next;
+}
+
+const ASSET_TEXTS = ['symbol', 'exchange', 'identifier', 'manager', 'benchmark', 'issuer', 'index', 'underlying', 'strategy', 'notes', 'rolledFromId'] as const;
+
+function sanitizeAsset(raw: unknown): InvestmentAsset | null {
+  if (!hasId(raw)) return null;
+  const next: InvestmentAsset = {
+    id: raw.id,
+    kind: ASSET_KINDS.find((kind) => kind === raw.kind) ?? 'other',
+    name: str(raw.name, raw.id),
+    currency: str(raw.currency) || 'USD',
+    accountId: str(raw.accountId),
+    autoPrice: raw.autoPrice === true,
+    prices: cleanList(raw.prices, sanitizePrice),
+    createdAt: finite(raw.createdAt, 0),
+    updatedAt: finite(raw.updatedAt, 0),
+  };
+  for (const key of ASSET_TEXTS) {
+    const value = str(raw[key]).trim();
+    if (value) next[key] = value;
+  }
+  for (const key of ['strike', 'contractSize', 'expenseRatio', 'priceCheckedAt'] as const) {
+    const value = positiveFinite(raw[key]);
+    if (value) next[key] = value;
+  }
+  if (typeof raw.interestRate === 'number' && Number.isFinite(raw.interestRate)) next.interestRate = raw.interestRate;
+  if (isIsoDate(raw.maturity)) next.maturity = raw.maturity;
+  if (raw.right === 'call' || raw.right === 'put') next.right = raw.right;
+  if (raw.position === 'long' || raw.position === 'short') next.position = raw.position;
+  return next;
+}
+
+function sanitizeOperation(raw: unknown): InvestmentOperation | null {
+  if (!hasId(raw) || !isIsoDate(raw.date)) return null;
+  const kind = OPERATION_KINDS.find((item) => item === raw.kind);
+  if (!kind || typeof raw.total !== 'number' || !Number.isFinite(raw.total)) return null;
+  const next: InvestmentOperation = {
+    id: raw.id,
+    assetId: str(raw.assetId),
+    kind,
+    accountId: str(raw.accountId),
+    date: raw.date,
+    quantity: Math.max(0, finite(raw.quantity, 0)),
+    unitPrice: Math.max(0, finite(raw.unitPrice, 0)),
+    total: Math.max(0, raw.total),
+    fees: Math.max(0, finite(raw.fees, 0)),
+    rate: positiveFinite(raw.rate) ?? 1,
+    cashAmount: finite(raw.cashAmount, 0),
+    cashCurrency: str(raw.cashCurrency) || 'USD',
+    cashRate: positiveFinite(raw.cashRate) ?? 1,
+    createdAt: finite(raw.createdAt, 0),
+    updatedAt: finite(raw.updatedAt, 0),
+  };
+  if (raw.proceedsKind === 'dividend' || raw.proceedsKind === 'interest' || raw.proceedsKind === 'rent' || raw.proceedsKind === 'other') next.proceedsKind = raw.proceedsKind;
+  const rollId = str(raw.rollId);
+  if (rollId) next.rollId = rollId;
+  const notes = str(raw.notes).trim();
+  if (notes) next.notes = notes;
+  return next;
+}
+
 export function sanitizeState(raw: unknown): AppState | null {
   if (!isRecord(raw)) return null;
   if (!isRecord(raw.settings)) return null;
   if (!Array.isArray(raw.accounts) || !Array.isArray(raw.entries) || !Array.isArray(raw.categories)) return null;
   const settings = sanitizeSettings(raw.settings);
+  const cleanAssets = cleanList(raw.assets, sanitizeAsset);
+  const assetIds = new Set(cleanAssets.map((asset) => asset.id));
+  const operations = cleanList(raw.operations, sanitizeOperation).filter((operation) => assetIds.has(operation.assetId));
   return {
     version: 1,
     settings,
@@ -341,6 +413,8 @@ export function sanitizeState(raw: unknown): AppState | null {
     recurring: cleanList(raw.recurring, sanitizeRecurring),
     receipts: cleanList(raw.receipts, sanitizeReceipt),
     imports: cleanList(raw.imports, sanitizeImport),
+    assets: withClosings(cleanAssets, operations),
+    operations,
   };
 }
 
@@ -358,5 +432,7 @@ export function stateLastModifiedAt(state: AppState): number {
   for (const budget of state.budgets) bump(budget.createdAt);
   for (const rec of state.recurring) bump(rec.createdAt);
   for (const record of state.imports) bump(record.importedAt);
+  for (const asset of state.assets) bump(asset.updatedAt);
+  for (const operation of state.operations) bump(operation.updatedAt);
   return latest;
 }

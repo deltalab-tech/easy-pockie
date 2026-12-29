@@ -4490,6 +4490,7 @@ button.cf-upcoming-row:active {
   }
 
   .dashboard-screen > .screen-header,
+  .dashboard-screen > .section-tabs-wrap,
   .dashboard-screen > .sample-banner,
   .dashboard-screen > .month-nav,
   .dashboard-screen > .hero-card,
@@ -5014,4 +5015,170 @@ button.cf-upcoming-row:active {
 .invoice-changes li {
   display: grid;
   gap: 2px;
+}
+
+/* Investments */
+.amount-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 520px) {
+  .amount-fields-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .amount-fields-grid > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.form-row > .wide {
+  grid-column: 1 / -1;
+}
+
+.asset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.closing-card {
+  background: var(--surface-2);
+  border-radius: 14px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.closing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+
+.closing-grid > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.closing-grid small {
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.valuation-list > div {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.investments-screen .cf-month-grid {
+  row-gap: 8px;
+}
+
+.investments-screen .segmented.small {
+  margin-bottom: 4px;
+}
+
+.weight-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.weight-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.weight-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.weight-head > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.weight-list small {
+  font-size: 11px;
+}
+
+.weight-bar {
+  display: block;
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+  background: var(--chart-track);
+}
+
+.weight-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
+
+.hero-invested {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 8px;
+  color: inherit;
+  text-align: left;
+}
+
+.hero-invested > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hero-invested small {
+  opacity: 0.85;
+}
+
+.cf-month-grid > span {
+  min-width: 0;
+}
+
+.cf-month-grid small {
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.sheet-body .form-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 360px) {
+  .screen-header {
+    gap: 6px;
+  }
+
+  .screen-header h1 {
+    font-size: 22px;
+  }
+
+  .screen-header .btn {
+    padding-inline: 10px;
+  }
+
+  .screen-header-actions {
+    gap: 2px;
+  }
 }

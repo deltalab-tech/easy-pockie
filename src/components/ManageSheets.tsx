@@ -108,8 +108,11 @@ export function AccountSheet({
 
   const hasEntries = useMemo(() => {
     if (!account) return false;
-    return state.entries.some((entry) => entry.accountId === account.id || entry.toAccountId === account.id);
-  }, [account, state.entries]);
+    return (
+      state.entries.some((entry) => entry.accountId === account.id || entry.toAccountId === account.id) ||
+      state.operations.some((operation) => operation.accountId === account.id)
+    );
+  }, [account, state.entries, state.operations]);
 
   const pickType = (next: AccountType) => {
     setType(next);

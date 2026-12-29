@@ -9,6 +9,7 @@ import { previewRecurringPause, type PausePreview } from '../lib/entryActions';
 import { useT } from '../lib/i18n';
 import { PauseRecurringDialog } from '../components/PauseRecurringDialog';
 import { MonthNav } from '../components/MonthNav';
+import { OverviewTabs, type OverviewSection } from '../components/OverviewTabs';
 import { BudgetSheet } from '../components/BudgetSheet';
 import { RecurringSheet } from '../components/RecurringSheet';
 import { EntrySheet } from '../components/EntrySheet';
@@ -17,10 +18,14 @@ import { ChoiceDialog } from '../components/Sheet';
 import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 
 export function Planning({
+  section: tab,
+  onChangeSection,
   monthKey,
   setMonthKey,
   notify,
 }: {
+  section: 'budgets' | 'recurring';
+  onChangeSection: (section: OverviewSection) => void;
   monthKey: string;
   setMonthKey: (month: string) => void;
   notify: (message: string) => void;
@@ -28,7 +33,6 @@ export function Planning({
   const { state, deleteRecurringWithScope, setRecurringActive, runRecurringNow } = useStore();
   const t = useT();
   const { budgets, entries, categories, accounts, settings, recurring } = state;
-  const [tab, setTab] = useState<'budgets' | 'recurring'>('budgets');
   const [budgetSheetOpen, setBudgetSheetOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<Budget | null>(null);
   const [recurringSheetOpen, setRecurringSheetOpen] = useState(false);
@@ -109,14 +113,7 @@ export function Planning({
         </div>
       </header>
 
-      <div className="segmented" role="tablist" aria-label={t('planning.sectionAria')}>
-        <button type="button" role="tab" aria-selected={tab === 'budgets'} className={tab === 'budgets' ? 'active' : ''} onClick={() => setTab('budgets')}>
-          <Icon name="target" size={18} /> {t('planning.budgets')}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'recurring'} className={tab === 'recurring' ? 'active' : ''} onClick={() => setTab('recurring')}>
-          <Icon name="repeat" size={18} /> {t('planning.recurring')} {recurring.length > 0 && <span className="count-badge">{recurring.length}</span>}
-        </button>
-      </div>
+      <OverviewTabs active={tab} onSelect={onChangeSection} />
 
       {tab === 'budgets' ? (
         <>

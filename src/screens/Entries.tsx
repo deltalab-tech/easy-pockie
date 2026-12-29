@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Entry } from '../types';
 import { useStore } from '../store';
+import { ledgerState } from '../lib/investments';
 import { buildLookup, EntryRow } from '../components/EntryList';
 import { EntrySheet } from '../components/EntrySheet';
 import { FilterPanel } from '../components/FilterPanel';
@@ -28,7 +29,8 @@ export function Entries({
 }) {
   const { state } = useStore();
   const t = useT();
-  const { accounts, categories, tags, entries, settings } = state;
+  const { accounts, categories, tags, settings } = state;
+  const { entries } = ledgerState(state);
   const [query, setQuery] = useState('');
   const [terms, setTerms] = useState<string[]>([]);
   const [filters, setFilters] = useState<RecordFilters>(EMPTY_FILTERS);

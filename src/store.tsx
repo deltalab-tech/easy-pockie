@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Account, AppState, Budget, Category, Entry, EntryStatus, ImportRecord, Receipt, Recurring, Tag, ThemeMode } from './types';
+import type { Account, AppState, Budget, Category, Entry, EntryStatus, ImportRecord, InvestmentAsset, InvestmentOperation, Receipt, Recurring, Tag, ThemeMode } from './types';
 import { createInitialState, defaultAccounts, localizeState, sampleState } from './data/defaults';
-import { defaultRatesFor, CURRENCIES, roundAmount, setBitcoinInSats } from './lib/currencies';
+import { defaultRatesFor, setBitcoinInSats } from './lib/currencies';
 import {
   applyAutomations,
   createRecurringSeriesState,
@@ -22,6 +22,9 @@ import { serializeBackup, normalizeCardAccountsForBackup, restoreBackupSecrets }
 import { clearLockAttempts, lockSettingsOf, normalizeAutoLockDelay } from './lib/appLock';
 import { detectBrowserLanguage, detectSupportedBrowserLanguage, getLanguage, getLocale, loadLanguage, normalizeLanguage, setLanguage, tr, translate, type Language } from './lib/i18n';
 import { sanitizeState, stateLastModifiedAt } from './lib/state';
+import { withMainCurrency } from './lib/mainCurrency';
+import { assetOperations, operationsFit, withClosings } from './lib/investments';
+import { currencyQuotes, fetchAssetPrices, mergeAssetPrices } from './lib/assetPrices';
 import {
   LEGACY_STORAGE_KEY,
   PROFILES_INDEX_VERSION,
@@ -154,6 +157,13 @@ export interface StoreValue {
   commitImport: (entries: Entry[], record: Omit<ImportRecord, 'id' | 'importedAt' | 'count'>) => Promise<ImportCommitResult>;
   deleteImportRecord: (importId: string, deleteEntryIds: string[]) => Promise<boolean>;
   updateSettings: (patch: Partial<AppState['settings']>) => void;
+  /** Adds or updates assets and operations together. Fails when a redemption exceeds what was held. */
+  saveInvestment: (assets: InvestmentAsset[], operations: InvestmentOperation[]) => ActionResult;
+  deleteOperation: (id: string) => ActionResult;
+  deleteAsset: (id: string) => void;
+  /** Fetches prices for the assets with automatic quotes; `ids` limits it to some of them. */
+  refreshAssetPrices: (options?: { force?: boolean; ids?: string[] }) => Promise<ActionResult>;
+  pricesLoading: boolean;
   changeMainCurrency: (code: string) => void;
   setRate: (code: string, rate: number) => void;
   setEnabledCurrencies: (codes: string[]) => void;
@@ -166,6 +176,8 @@ export interface StoreValue {
   answerBackupPrompt: (password: string | null) => void;
   resetAll: (sample: boolean) => void;
 }
+
+const PRICE_REFRESH_MS = 60 * 60 * 1000;
 
 const persistence = new ProfilePersistence(
   {
@@ -208,9 +220,11 @@ function stateSignature(state: AppState | null): string {
 }
 
 function contentSignature(state: AppState): string {
-  const { settings, ...rest } = state;
+  const { settings, assets, ...rest } = state;
   return JSON.stringify({
     ...rest,
+    // Fetched prices, like exchange rates, are not a change made by the user.
+    assets: assets.map(({ prices, priceCheckedAt: _checked, ...asset }) => ({ ...asset, prices: prices.filter((point) => point.manual) })),
     settings: {
       onboarded: settings.onboarded,
       userName: settings.userName,
@@ -271,6 +285,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [driveNeedsReconnect, setDriveNeedsReconnect] = useState(false);
   const [driveCompare, setDriveCompare] = useState<DriveCompare | null>(null);
   const [ratesLoading, setRatesLoading] = useState(false);
+  const [pricesInFlight, setPricesLoading] = useState(0);
+  const pricesLoading = pricesInFlight > 0;
   const [ratesError, setRatesError] = useState<string | null>(null);
   const [appUnlocked, setAppUnlocked] = useState(false);
   const [invoicePrompt, setInvoicePrompt] = useState<InvoiceAdjustment[] | null>(null);
@@ -792,6 +808,62 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!hydrated || !activeUserId || !state.settings.onboarded) return;
     void refreshRates();
   }, [hydrated, activeUserId, state.settings.onboarded, refreshRates]);
+
+  const refreshAssetPrices = useCallback(
+    async (options: { force?: boolean; ids?: string[] } = {}): Promise<ActionResult> => {
+      const current = stateRef.current;
+      if (!current) return { ok: false, error: tr('store.notLoaded') };
+      const due = current.assets.filter((asset) => {
+        if (!asset.autoPrice || !asset.symbol || (options.ids && !options.ids.includes(asset.id))) return false;
+        // A finished investment only needs the prices of the months it was held.
+        if (asset.closing && asset.prices.some((point) => !point.manual)) return false;
+        return options.force || !asset.priceCheckedAt || Date.now() - asset.priceCheckedAt > PRICE_REFRESH_MS;
+      });
+      if (due.length === 0) return { ok: true };
+      setPricesLoading((count) => count + 1);
+      const main = current.settings.mainCurrency;
+      const firstDate = (id: string) => assetOperations(current.operations, id)[0]?.date ?? todayISO();
+      const currencies = currencyQuotes(due.map((asset) => firstDate(asset.id)).sort()[0]);
+      const failures: string[] = [];
+      try {
+        await Promise.all(
+          due.map(async (asset) => {
+            const result = await fetchAssetPrices(asset, main, firstDate(asset.id), currencies);
+            if ('failure' in result) {
+              failures.push(tr(result.failure === 'currency' ? 'invest.priceErrorCurrency' : 'invest.priceErrorFetch', { name: asset.name, currency: asset.currency }));
+              return;
+            }
+            setState((prev) => {
+              if (prev.settings.mainCurrency !== main) return prev;
+              return {
+                ...prev,
+                assets: prev.assets.map((item) =>
+                  item.id === asset.id && item.symbol === asset.symbol && item.currency === asset.currency
+                    ? { ...item, prices: mergeAssetPrices(item.prices, result.prices), priceCheckedAt: Date.now() }
+                    : item,
+                ),
+              };
+            });
+          }),
+        );
+      } finally {
+        setPricesLoading((count) => count - 1);
+      }
+      return failures.length > 0 ? { ok: false, error: failures.join(' ') } : { ok: true };
+    },
+    [setState],
+  );
+
+  // Changes when an asset starts needing quotes, which fetches them right after it is saved.
+  const uncheckedAssets = state.assets
+    .filter((asset) => asset.autoPrice && asset.symbol && !asset.priceCheckedAt)
+    .map((asset) => `${asset.id}:${asset.symbol}`)
+    .join('|');
+
+  useEffect(() => {
+    if (!hydrated || !activeUserId || !state.settings.onboarded) return;
+    void refreshAssetPrices();
+  }, [hydrated, activeUserId, state.settings.onboarded, uncheckedAssets, refreshAssetPrices]);
 
   const applyRecurring = useCallback((): number => {
     if (creatingNewUserRef.current) return 0;
@@ -1327,6 +1399,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (current.accounts.length <= 1) return { ok: false, error: tr('store.keepOneAccount') };
         const used = current.entries.some((entry) => entry.accountId === id || entry.toAccountId === id);
         if (used) return { ok: false, error: tr('store.accountHasEntries') };
+        const invested = current.operations.some((operation) => operation.accountId === id) || current.assets.some((asset) => asset.accountId === id);
+        if (invested) return { ok: false, error: tr('invest.accountInUse') };
         const referenced = current.recurring.some((rec) => rec.accountId === id || rec.toAccountId === id);
         if (referenced) return { ok: false, error: tr('store.accountInRecurring') };
         setState((prev) => ({
@@ -1482,25 +1556,61 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return next;
         });
       },
-      changeMainCurrency: (code) => {
+      saveInvestment: (assets, operations) => {
+        const current = stateRef.current;
+        if (!current) return { ok: false, error: tr('store.notLoaded') };
+        const upsert = <T extends { id: string }>(list: T[], items: T[]) => {
+          const updates = new Map(items.map((item) => [item.id, item]));
+          return [...list.map((item) => updates.get(item.id) ?? item), ...items.filter((item) => !list.some((other) => other.id === item.id))];
+        };
+        const nextOperations = upsert(current.operations, operations);
+        const touched = new Set(operations.map((operation) => operation.assetId));
+        if ([...touched].some((id) => !operationsFit(assetOperations(nextOperations, id)))) return { ok: false, error: tr('invest.errorHeld') };
         setState((prev) => {
-          const oldMain = prev.settings.mainCurrency;
-          if (code === oldMain) return prev;
-          const factor = prev.settings.rates[code] || 1;
-          const rates = defaultRatesFor(code);
-          for (const currency of CURRENCIES) {
-            const oldRate = prev.settings.rates[currency.code];
-            if (oldRate && Number.isFinite(oldRate) && oldRate > 0) rates[currency.code] = oldRate / factor;
-          }
-          rates[code] = 1;
-          const enabled = Array.from(new Set([code, ...prev.settings.enabledCurrencies]));
-          return {
-            ...prev,
-            settings: { ...prev.settings, mainCurrency: code, rates, enabledCurrencies: enabled, btcInSats: code === 'BTC' ? prev.settings.btcInSats : false },
-            entries: prev.entries.map((entry) => ({ ...entry, rate: (entry.rate || 1) / factor })),
-            budgets: prev.budgets.map((budget) => ({ ...budget, amount: roundAmount(budget.amount / factor, code) })),
-          };
+          const saved = upsert(prev.operations, operations);
+          const nextAssets = upsert(prev.assets, assets).map((asset) => {
+            const first = touched.has(asset.id) && asset.priceCheckedAt ? assetOperations(saved, asset.id)[0]?.date.slice(0, 7) : undefined;
+            const known = asset.prices.find((point) => !point.manual)?.date.slice(0, 7);
+            if (!first || !known || first >= known) return asset;
+            // The new operation is older than the prices already fetched.
+            const next = { ...asset };
+            delete next.priceCheckedAt;
+            return next;
+          });
+          return { ...prev, operations: saved, assets: withClosings(nextAssets, saved) };
         });
+        return { ok: true };
+      },
+      deleteOperation: (id) => {
+        const current = stateRef.current;
+        const target = current?.operations.find((operation) => operation.id === id);
+        if (!current || !target) return { ok: false, error: tr('store.notLoaded') };
+        const left = current.operations.filter((operation) => operation.id !== id);
+        if (!operationsFit(assetOperations(left, target.assetId))) return { ok: false, error: tr('invest.errorHeld') };
+        setState((prev) => {
+          const operations = prev.operations.filter((operation) => operation.id !== id);
+          return { ...prev, operations, assets: withClosings(prev.assets, operations) };
+        });
+        return { ok: true };
+      },
+      deleteAsset: (id) => {
+        setState((prev) => ({
+          ...prev,
+          operations: prev.operations.filter((operation) => operation.assetId !== id),
+          assets: prev.assets
+            .filter((asset) => asset.id !== id)
+            .map((asset) => {
+              if (asset.rolledFromId !== id) return asset;
+              const next = { ...asset };
+              delete next.rolledFromId;
+              return next;
+            }),
+        }));
+      },
+      refreshAssetPrices,
+      pricesLoading,
+      changeMainCurrency: (code) => {
+        setState((prev) => withMainCurrency(prev, code));
       },
       setRate: (code, rate) => {
         if (!Number.isFinite(rate) || rate <= 0) return;
@@ -1559,6 +1669,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
     };
   }, [
+    refreshAssetPrices,
+    pricesLoading,
     state,
     hydrated,
     profiles,

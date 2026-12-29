@@ -6,6 +6,7 @@ import { addMonthsToKey, daysInMonth, monthLabel, monthShortLabel, todayISO } fr
 import { entryMainAmount, monthlyTotals } from '../lib/budgets';
 import { isRealizedEntry } from '../lib/entryStatus';
 import { formatMoney, roundAmount } from '../lib/currencies';
+import { investmentTransfer, ledgerState } from '../lib/investments';
 import { useT } from '../lib/i18n';
 import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 
@@ -22,7 +23,8 @@ export function ChartsScreen({
 }) {
   const { state } = useStore();
   const t = useT();
-  const { entries, categories, settings, accounts } = state;
+  const { categories, settings, accounts } = state;
+  const { entries } = ledgerState(state);
   const [kind, setKind] = useState<'expense' | 'income'>('expense');
 
   const categoryMap = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
@@ -79,7 +81,7 @@ export function ChartsScreen({
       .filter((account) => activeIds.has(account.id))
       .reduce((sum, account) => sum + account.initialBalance * (settings.rates[account.currency] ?? 1), 0);
     const sorted = entries
-      .filter((entry) => entry.type !== 'transfer' && activeIds.has(entry.accountId) && isRealizedEntry(entry))
+      .filter((entry) => (entry.type !== 'transfer' || entry.investment) && activeIds.has(entry.accountId || (entry.toAccountId ?? '')) && isRealizedEntry(entry))
       .slice()
       .sort((a, b) => a.date.localeCompare(b.date));
     let running = initial;
@@ -91,7 +93,7 @@ export function ChartsScreen({
       while (cursor < sorted.length && sorted[cursor].date <= endDate) {
         const entry = sorted[cursor];
         const value = entryMainAmount(entry);
-        running += entry.type === 'income' ? value : -value;
+        running += entry.type === 'transfer' ? investmentTransfer(entry) : entry.type === 'income' ? value : -value;
         cursor++;
       }
       points.push({ label: monthShortLabel(month), value: roundAmount(running, settings.mainCurrency) });

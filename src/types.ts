@@ -79,6 +79,8 @@ export interface Entry {
   installmentCount?: number;
   invoiceKey?: string;
   status?: EntryStatus;
+  /** Set only on movements derived from investment operations, which are never stored as entries. */
+  investment?: { assetId: string; operationId: string };
   createdAt: number;
   updatedAt: number;
 }
@@ -150,6 +152,109 @@ export interface ImportRecord {
   importedAt: number;
 }
 
+export type AssetKind =
+  | 'stock'
+  | 'etf'
+  | 'fund'
+  | 'reit'
+  | 'bond'
+  | 'deposit'
+  | 'option'
+  | 'certificate'
+  | 'commodity'
+  | 'pension'
+  | 'crypto'
+  | 'other';
+
+export interface AssetPrice {
+  date: string;
+  /** Value of one unit, in the asset currency. */
+  price: number;
+  /** Main-currency value of 1 unit of the asset currency on that date, when known. */
+  rate?: number;
+  /** Typed by the user; the others come from the price service and can be fetched again. */
+  manual?: boolean;
+}
+
+/** Result of a finished investment, in the asset currency. Returns are fractions (0.1 = 10%). */
+export interface InvestmentClosing {
+  date: string;
+  invested: number;
+  redeemed: number;
+  proceeds: number;
+  fees: number;
+  grossProfit: number;
+  grossReturn: number | null;
+  netProfit: number;
+  netReturn: number | null;
+}
+
+export interface InvestmentAsset {
+  id: string;
+  kind: AssetKind;
+  name: string;
+  currency: string;
+  accountId: string;
+  /** Yahoo Finance symbol. */
+  symbol?: string;
+  autoPrice: boolean;
+  exchange?: string;
+  /** ISIN, tax id or any other official code. */
+  identifier?: string;
+  manager?: string;
+  benchmark?: string;
+  expenseRatio?: number;
+  issuer?: string;
+  index?: string;
+  interestRate?: number;
+  maturity?: string;
+  underlying?: string;
+  strike?: number;
+  right?: 'call' | 'put';
+  position?: 'long' | 'short';
+  contractSize?: number;
+  strategy?: string;
+  notes?: string;
+  /** Asset closed by the roll that opened this one. */
+  rolledFromId?: string;
+  prices: AssetPrice[];
+  priceCheckedAt?: number;
+  closing?: InvestmentClosing;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type OperationKind = 'opening' | 'buy' | 'proceeds' | 'redeem';
+
+export type ProceedsKind = 'dividend' | 'interest' | 'rent' | 'other';
+
+/** Amounts in the asset currency, except `cashAmount`. */
+export interface InvestmentOperation {
+  id: string;
+  assetId: string;
+  kind: OperationKind;
+  accountId: string;
+  date: string;
+  quantity: number;
+  unitPrice: number;
+  /** Before fees. */
+  total: number;
+  fees: number;
+  /** Main-currency value of 1 unit of the asset currency on the operation date. */
+  rate: number;
+  /** Change in the account balance, in the account currency and already with fees. */
+  cashAmount: number;
+  cashCurrency: string;
+  /** Main-currency value of 1 unit of the account currency on the operation date. */
+  cashRate: number;
+  proceedsKind?: ProceedsKind;
+  /** Shared by the two operations of a roll. */
+  rollId?: string;
+  notes?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Settings {
   onboarded: boolean;
   userName: string;
@@ -203,4 +308,6 @@ export interface AppState {
   recurring: Recurring[];
   receipts: Receipt[];
   imports: ImportRecord[];
+  assets: InvestmentAsset[];
+  operations: InvestmentOperation[];
 }

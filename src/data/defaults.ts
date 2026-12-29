@@ -211,6 +211,8 @@ export function createInitialState(mainCurrency = 'USD', lang: Language = getLan
     recurring: [],
     receipts: [],
     imports: [],
+    assets: [],
+    operations: [],
   };
 }
 

@@ -22,10 +22,11 @@ export function EntryRow({
   onClick?: () => void;
 }) {
   const t = useT();
-  const account = accounts.get(entry.accountId);
+  // Investment trades have a single side: the account that pays or receives.
+  const account = accounts.get(entry.accountId || (entry.toAccountId ?? ''));
   const toAccount = entry.toAccountId ? accounts.get(entry.toAccountId) : undefined;
   const category = entry.categoryId ? categories.get(entry.categoryId) : undefined;
-  const icon = entry.type === 'transfer' ? '🔁' : category?.icon ?? (entry.type === 'income' ? '💰' : '🧾');
+  const icon = entry.investment ? '📈' : entry.type === 'transfer' ? '🔁' : category?.icon ?? (entry.type === 'income' ? '💰' : '🧾');
   const color = entry.type === 'transfer' ? '#2F6FED' : category?.color ?? (entry.type === 'income' ? '#1E9E6A' : '#64748B');
   const title =
     entry.description ||
@@ -35,7 +36,7 @@ export function EntryRow({
   const metaParts = [account?.name ?? t('entry.removedAccount')];
   if (tagNames.length > 0) metaParts.push(tagNames.join(', '));
   if (entry.location) metaParts.push(entry.location);
-  const sign = entry.type === 'expense' ? '−' : entry.type === 'income' ? '+' : '';
+  const sign = entry.type === 'expense' ? '−' : entry.type === 'income' ? '+' : entry.investment ? (entry.accountId ? '−' : '+') : '';
   const converted = entry.type !== 'transfer' && entry.currency !== mainCurrency ? entryMainAmount(entry) : null;
   const fee = typeof entry.fee === 'number' && Number.isFinite(entry.fee) && entry.fee > 0 ? entry.fee : 0;
   const rawOpCurrency = entry.opCurrency || entry.currency;
@@ -62,7 +63,7 @@ export function EntryRow({
         <strong className="entry-row-title">{title}</strong>
         <small className="entry-row-meta">
           {category && entry.type !== 'transfer' ? `${category.name} · ` : ''}
-          {entry.type === 'transfer' && toAccount ? `${account?.name ?? ''} → ${toAccount.name}` : metaParts.join(' · ')}
+          {entry.type === 'transfer' && toAccount && !entry.investment ? `${account?.name ?? ''} → ${toAccount.name}` : metaParts.join(' · ')}
         </small>
         {(entry.recurringId || pending || notDone) && (
           <span className="entry-row-badges">

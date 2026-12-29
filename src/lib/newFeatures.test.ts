@@ -51,7 +51,7 @@ function makeState(overrides: Partial<AppState> = {}): AppState {
     budgets: [],
     recurring: [],
     receipts: [],
-    imports: [],
+    imports: [], assets: [], operations: [],
     ...overrides,
   };
 }

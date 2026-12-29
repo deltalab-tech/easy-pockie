@@ -137,8 +137,10 @@ export interface LineDatum {
   value: number;
 }
 
-export function LineChart({ data, currency }: { data: LineDatum[]; currency: string }) {
+/** Values are money in `currency`, unless `format` says otherwise. */
+export function LineChart({ data, currency, format }: { data: LineDatum[]; currency: string; format?: (value: number) => string }) {
   const t = useT();
+  const text = (value: number, compact = false) => (format ? format(value) : formatMoney(value, currency, { compact }));
   const width = 340;
   const height = 170;
   const padding = { top: 16, right: 14, bottom: 26, left: 14 };
@@ -157,12 +159,9 @@ export function LineChart({ data, currency }: { data: LineDatum[]; currency: str
   const baseline = yOf(0);
   const areaPath = points.length > 0 ? `${linePath} L${points[points.length - 1][0].toFixed(1)} ${baseline.toFixed(1)} L${points[0][0].toFixed(1)} ${baseline.toFixed(1)} Z` : '';
   const last = values[values.length - 1] ?? 0;
-  const maxLabels = 6;
-  const labelIndices = new Set(
-    data.length <= maxLabels
-      ? data.map((_, index) => index)
-      : Array.from({ length: maxLabels }, (_, slot) => Math.round((slot * (data.length - 1)) / (maxLabels - 1))),
-  );
+  // Evenly spaced labels, counted from the last point so it always has one.
+  const labelStep = Math.max(1, Math.ceil(data.length / 6));
+  const hasLabel = (index: number) => (data.length - 1 - index) % labelStep === 0;
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="chart-svg" role="img" aria-label={t('chart.lineAria')}>
@@ -179,17 +178,23 @@ export function LineChart({ data, currency }: { data: LineDatum[]; currency: str
         <g key={data[index].label}>
           <circle cx={x} cy={y} r="3.5" fill="var(--surface)" stroke="var(--accent)" strokeWidth="2" />
           <circle cx={x} cy={y} r="12" fill="transparent">
-            <title>{`${data[index].label}: ${formatMoney(data[index].value, currency)}`}</title>
+            <title>{`${data[index].label}: ${text(data[index].value)}`}</title>
           </circle>
-          {labelIndices.has(index) && (
-            <text x={x} y={height - 8} textAnchor="middle" fontSize="11" fill="var(--text-soft)">
+          {hasLabel(index) && (
+            <text
+              x={data.length === 1 ? x : index === 0 ? 0 : index === data.length - 1 ? width : x}
+              y={height - 8}
+              textAnchor={data.length === 1 ? 'middle' : index === 0 ? 'start' : index === data.length - 1 ? 'end' : 'middle'}
+              fontSize="11"
+              fill="var(--text-soft)"
+            >
               {data[index].label}
             </text>
           )}
         </g>
       ))}
       <text x={width - padding.right} y={padding.top - 2} textAnchor="end" fontSize="11" fontWeight="600" fill={last >= 0 ? 'var(--income)' : 'var(--expense)'}>
-        {formatMoney(last, currency, { compact: true })}
+        {text(last, true)}
       </text>
     </svg>
   );

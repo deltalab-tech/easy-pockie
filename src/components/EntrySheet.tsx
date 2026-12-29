@@ -18,6 +18,7 @@ import { CURRENCIES, currencyInfo, currencyName, formatMoney, formatMoneyValue, 
 import { nextOccurrenceAfter, occurrenceEndFromCount } from '../lib/recurring';
 import { entryStatus } from '../lib/entryStatus';
 import { accountBalances, uid } from '../lib/stats';
+import { ledgerState } from '../lib/investments';
 import { previewRecurringPause, type PausePreview } from '../lib/entryActions';
 import { PauseRecurringDialog } from './PauseRecurringDialog';
 import { convertCurrency, feeModeOf, feeOf, netOperationAmount, rateOrOne, transferAmounts } from '../lib/exchange';
@@ -181,7 +182,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const editSnapshotRef = useRef<EditSnapshot | null>(null);
 
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
-  const balances = useMemo(() => accountBalances(open ? accounts : [], state.entries), [open, accounts, state.entries]);
+  const balances = useMemo(() => accountBalances(open ? accounts : [], ledgerState(state).entries), [open, accounts, state]);
   const filteredCategories = useMemo(() => categories.filter((category) => category.type === (type === 'income' ? 'income' : 'expense')), [categories, type]);
 
   const today = todayISO();

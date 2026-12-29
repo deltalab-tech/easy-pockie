@@ -17,6 +17,8 @@ export function MoneyInput({
   className,
   prefix,
   sign,
+  maxDecimals,
+  onFocus,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -26,15 +28,18 @@ export function MoneyInput({
   className?: string;
   prefix?: string;
   sign?: '+' | '-' | null;
+  /** Overrides the decimal places of the currency. */
+  maxDecimals?: number;
+  onFocus?: () => void;
 }) {
   const options = useMemo<AmountInputFormat>(() => {
     const separators = numberSeparators();
     return {
-      maxDecimals: currencyInfo(currency).decimals,
+      maxDecimals: maxDecimals ?? currencyInfo(currency).decimals,
       group: separators.group,
       decimal: separators.decimal,
     };
-  }, [currency]);
+  }, [currency, maxDecimals]);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
   const display = formatAmountExpression(value, options);
@@ -92,6 +97,7 @@ export function MoneyInput({
           placeholder={placeholder}
           aria-label={ariaLabel}
           onChange={handleChange}
+          onFocus={onFocus}
           autoComplete="off"
           spellCheck={false}
           dir="ltr"
@@ -110,6 +116,7 @@ export function MoneyInput({
       placeholder={placeholder}
       aria-label={ariaLabel}
       onChange={handleChange}
+          onFocus={onFocus}
       autoComplete="off"
       spellCheck={false}
       dir="ltr"

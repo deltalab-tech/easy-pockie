@@ -147,7 +147,7 @@ export async function fetchYahooQuotes(
 export interface ChartPayload {
   chart?: {
     result?: Array<{
-      meta?: { symbol?: string; currency?: string };
+      meta?: { symbol?: string; currency?: string; gmtoffset?: number; regularMarketPrice?: number };
       timestamp?: number[];
       indicators?: { quote?: Array<{ close?: Array<number | null> }> };
     }>;

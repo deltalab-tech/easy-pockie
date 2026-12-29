@@ -11,6 +11,8 @@ import { DonutChart } from '../components/Charts';
 import { EntryRow, buildLookup } from '../components/EntryList';
 import { Icon } from '../components/Icons';
 import { MonthNav } from '../components/MonthNav';
+import { OverviewTabs } from '../components/OverviewTabs';
+import { ledgerState, portfolioValue } from '../lib/investments';
 import { EntrySheet } from '../components/EntrySheet';
 import { ConfirmDialog } from '../components/Sheet';
 import { BtcDisplayToggle } from '../components/BtcDisplayToggle';
@@ -33,7 +35,8 @@ export function Dashboard({
   const store = useStore();
   const { state } = store;
   const t = useT();
-  const { settings, accounts, categories, tags, entries, budgets } = state;
+  const { settings, accounts, categories, tags, budgets } = state;
+  const { entries } = ledgerState(state);
   const [quickAdd, setQuickAdd] = useState(false);
   const [confirmClearSample, setConfirmClearSample] = useState(false);
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
@@ -41,6 +44,7 @@ export function Dashboard({
 
   const totals = useMemo(() => monthTotals(entries, monthKey), [entries, monthKey]);
   const totalBalance = useMemo(() => totalBalanceMain(accounts, entries, settings), [accounts, entries, settings]);
+  const invested = useMemo(() => portfolioValue(state), [state]);
   const cashflow = useMemo(() => buildCashflow(state).summary, [state]);
   const balances = useMemo(() => accountBalances(activeAccounts, entries), [activeAccounts, entries]);
   const lts = useMemo(() => leftToSpend(budgets, entries, monthKey), [budgets, entries, monthKey]);
@@ -84,6 +88,8 @@ export function Dashboard({
         </div>
       </header>
 
+      <OverviewTabs active="dashboard" onSelect={onNavigate} />
+
       {settings.sampleDataActive && (
         <section className="sample-banner" role="status" aria-live="polite">
           <span className="sample-banner-icon">
@@ -109,6 +115,18 @@ export function Dashboard({
           <BtcDisplayToggle />
         </div>
         <strong className={`hero-balance ${totalBalance < 0 ? 'negative' : ''}`}>{formatMoney(totalBalance, settings.mainCurrency)}</strong>
+        {state.assets.length > 0 && (
+          <button type="button" className="hero-invested" onClick={() => onNavigate('investments')}>
+            <span>
+              <small>{t('invest.title')}</small>
+              <strong>{formatMoney(invested, settings.mainCurrency)}</strong>
+            </span>
+            <span>
+              <small>{t('invest.netWorth')}</small>
+              <strong>{formatMoney(totalBalance + invested, settings.mainCurrency)}</strong>
+            </span>
+          </button>
+        )}
         <div className="hero-accounts">
           {activeAccounts.slice(0, 4).map((account) => (
             <span key={account.id} className="hero-account-pill">
@@ -174,7 +192,7 @@ export function Dashboard({
               <small className="eyebrow">{t('dashboard.budgetMonth', { month: monthName })}</small>
               <h2>{lts.remaining >= 0 ? t('dashboard.canSpend') : t('dashboard.overBudget')}</h2>
             </div>
-            <button type="button" className="link-btn" onClick={() => onNavigate('planning', { month: monthKey })}>
+            <button type="button" className="link-btn" onClick={() => onNavigate('budgets', { month: monthKey })}>
               {t('dashboard.viewBudgets')}
             </button>
           </div>

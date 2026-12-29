@@ -4,12 +4,15 @@ import { entryMainAmount, entryRate } from './budgets';
 import { entryStatus } from './entryStatus';
 import { advanceOccurrence, anchorDayOf, isSkippedOccurrence, occurrenceKey } from './recurring';
 import { roundAmount } from './currencies';
+import { investmentTransfer, ledgerState } from './investments';
 
 export interface CashflowMonth {
   month: string;
   income: number;
   expense: number;
   net: number;
+  /** Investment trades: change the balance, but are neither income nor expense. */
+  investments: number;
   balance: number;
   projected: boolean;
   current: boolean;
@@ -62,13 +65,14 @@ export interface CashflowOptions {
 interface MonthLedger {
   income: number;
   expense: number;
+  investments: number;
   hasFuture: boolean;
 }
 
 function ledgerFor(map: Map<string, MonthLedger>, month: string): MonthLedger {
   let ledger = map.get(month);
   if (!ledger) {
-    ledger = { income: 0, expense: 0, hasFuture: false };
+    ledger = { income: 0, expense: 0, investments: 0, hasFuture: false };
     map.set(month, ledger);
   }
   return ledger;
@@ -141,7 +145,8 @@ function recurringItems(
   return out;
 }
 
-export function buildCashflow(state: AppState, options: CashflowOptions = {}): CashflowResult {
+export function buildCashflow(source: AppState, options: CashflowOptions = {}): CashflowResult {
+  const state = ledgerState(source);
   const today = options.today ?? todayISO();
   const currentMonth = today.slice(0, 7);
   const pastMonths = Math.max(0, Math.floor(options.pastMonths ?? 5));
@@ -180,6 +185,15 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
   let plannedExpense30 = 0;
 
   for (const entry of state.entries) {
+    const transfer = filters.accountId || filters.type ? 0 : investmentTransfer(entry);
+    if (transfer !== 0) {
+      if (!activeIds.has(entry.accountId || (entry.toAccountId ?? '')) || !matchesEntryFilters(entry)) continue;
+      const month = entry.date.slice(0, 7);
+      balanceToday += transfer;
+      if (month < firstMonth) opening += transfer;
+      else if (month <= lastMonth) ledgerFor(ledgers, month).investments += transfer;
+      continue;
+    }
     const flow = flowType(entry, filters.accountId);
     if (!flow || !activeIds.has(filters.accountId ?? entry.accountId)) continue;
     if (filters.type && flow !== filters.type) continue;
@@ -254,16 +268,18 @@ export function buildCashflow(state: AppState, options: CashflowOptions = {}): C
   let guard = 0;
   while (monthCursor <= lastMonth && guard < 600) {
     const month = monthCursor;
-    const ledger = ledgers.get(month) ?? { income: 0, expense: 0, hasFuture: false };
+    const ledger = ledgers.get(month) ?? { income: 0, expense: 0, investments: 0, hasFuture: false };
     const income = roundAmount(ledger.income, mainCurrency);
     const expense = roundAmount(ledger.expense, mainCurrency);
     const net = roundAmount(income - expense, mainCurrency);
-    running += net;
+    const investments = roundAmount(ledger.investments, mainCurrency);
+    running += net + investments;
     months.push({
       month,
       income,
       expense,
       net,
+      investments,
       balance: roundAmount(running, mainCurrency),
       projected: month > currentMonth,
       current: month === currentMonth,

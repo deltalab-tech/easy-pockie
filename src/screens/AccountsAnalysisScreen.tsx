@@ -4,13 +4,15 @@ import { LineChart } from '../components/Charts';
 import { MonthNav } from '../components/MonthNav';
 import { accountBalanceHistory, buildAccountAnalysis } from '../lib/accountAnalysis';
 import { formatMoney } from '../lib/currencies';
-import { monthLabel, monthShortLabel } from '../lib/date';
+import { ledgerState, monthEnd, portfolioValue } from '../lib/investments';
+import { addMonthsToKey, monthLabel, monthShortLabel } from '../lib/date';
 import { useT } from '../lib/i18n';
 
 export function AccountsAnalysisScreen({ monthKey, setMonthKey }: { monthKey: string; setMonthKey: (month: string) => void }) {
   const { state } = useStore();
   const t = useT();
-  const { categories, entries, settings } = state;
+  const { categories, settings } = state;
+  const { entries } = ledgerState(state);
   const [selectedId, setSelectedId] = useState('');
 
   const analysis = useMemo(() => buildAccountAnalysis(state, monthKey), [state, monthKey]);
@@ -22,6 +24,13 @@ export function AccountsAnalysisScreen({ monthKey, setMonthKey }: { monthKey: st
         : [],
     [selected, entries, monthKey],
   );
+
+  const investments = useMemo(
+    () => ({ now: portfolioValue(state, monthEnd(monthKey)), before: portfolioValue(state, monthEnd(addMonthsToKey(monthKey, -1))) }),
+    [state, monthKey],
+  );
+  const netWorth = analysis.netWorth + investments.now;
+  const change = analysis.change + investments.now - investments.before;
 
   const main = (value: number) => formatMoney(value, settings.mainCurrency);
   const month = monthLabel(monthKey);
@@ -45,12 +54,12 @@ export function AccountsAnalysisScreen({ monthKey, setMonthKey }: { monthKey: st
         </div>
         <div className="highlight-grid">
           <div className="highlight-item">
-            <small>{t('accountAnalysis.netWorth')}</small>
-            <strong className={analysis.netWorth < 0 ? 'expense-text' : ''}>{main(analysis.netWorth)}</strong>
+            <small>{t(state.assets.length > 0 ? 'invest.netWorth' : 'accountAnalysis.netWorth')}</small>
+            <strong className={netWorth < 0 ? 'expense-text' : ''}>{main(netWorth)}</strong>
           </div>
           <div className="highlight-item">
             <small>{t('accountAnalysis.change')}</small>
-            <strong className={analysis.change < 0 ? 'expense-text' : 'income-text'}>{main(analysis.change)}</strong>
+            <strong className={change < 0 ? 'expense-text' : 'income-text'}>{main(change)}</strong>
           </div>
           <div className="highlight-item">
             <small>{t('accountAnalysis.assets')}</small>
@@ -60,6 +69,12 @@ export function AccountsAnalysisScreen({ monthKey, setMonthKey }: { monthKey: st
             <small>{t('accountAnalysis.debts')}</small>
             <strong>{main(analysis.debts)}</strong>
           </div>
+          {state.assets.length > 0 && (
+            <div className="highlight-item">
+              <small>{t('invest.title')}</small>
+              <strong>{main(investments.now)}</strong>
+            </div>
+          )}
         </div>
       </section>
 

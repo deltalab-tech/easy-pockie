@@ -2,6 +2,7 @@ import type { Account, AppState, Entry } from '../types';
 import { addMonthsToKey } from './date';
 import { isRealizedEntry } from './entryStatus';
 import { roundAmount } from './currencies';
+import { ledgerState } from './investments';
 
 /** Amounts in the account's own currency, except those named `Main`. */
 export interface AccountMonth {
@@ -77,13 +78,14 @@ function analyzeAccount(account: Account, entries: Entry[], monthKey: string): O
 /** Confirmed movements of each active account in the month. Main-currency totals use the current rates. */
 export function buildAccountAnalysis(state: AppState, monthKey: string): AccountAnalysis {
   const { rates, mainCurrency } = state.settings;
+  const { entries } = ledgerState(state);
   let assets = 0;
   let debts = 0;
   let openingTotal = 0;
   const rows = state.accounts
     .filter((account) => !account.archived)
     .map((account) => {
-      const row = analyzeAccount(account, state.entries, monthKey);
+      const row = analyzeAccount(account, entries, monthKey);
       const rate = rates[account.currency] ?? 1;
       const closingMain = row.closing * rate;
       openingTotal += row.opening * rate;

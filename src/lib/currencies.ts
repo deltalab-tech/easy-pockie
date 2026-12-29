@@ -211,12 +211,24 @@ export function formatMoneyValue(amount: number, code: string, options: { compac
   }
 }
 
-export function formatNumber(amount: number, decimals = 2): string {
+export function formatNumber(amount: number, decimals = 2, minDecimals = decimals): string {
   try {
-    return new Intl.NumberFormat(getLocale(), { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(amount);
+    return new Intl.NumberFormat(getLocale(), { minimumFractionDigits: minDecimals, maximumFractionDigits: decimals }).format(amount);
   } catch {
     return amount.toFixed(decimals);
   }
+}
+
+/** `value` is a fraction: 0.1 becomes "+10.0%". */
+export function formatPercent(value: number, options: { signed?: boolean; decimals?: number } = {}): string {
+  const decimals = options.decimals ?? 1;
+  const rounded = Number(value.toFixed(decimals + 2)) || 0;
+  return new Intl.NumberFormat(getLocale(), {
+    style: 'percent',
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+    signDisplay: options.signed ? 'exceptZero' : 'auto',
+  }).format(rounded);
 }
 
 export const DEFAULT_RATES_TO_BRL: Record<string, number> = {

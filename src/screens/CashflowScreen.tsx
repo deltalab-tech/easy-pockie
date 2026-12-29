@@ -142,6 +142,11 @@ export function CashflowScreen({
                   <strong className={row.balance < 0 ? 'negative' : ''}>{formatMoney(row.balance, settings.mainCurrency)}</strong>
                 </span>
               </div>
+              {row.investments !== 0 && (
+                <small className="muted">
+                  {t('invest.cashflowLine', { amount: `${row.investments > 0 ? '+' : '−'}${formatMoney(Math.abs(row.investments), settings.mainCurrency)}` })}
+                </small>
+              )}
             </div>
           ))}
         </div>

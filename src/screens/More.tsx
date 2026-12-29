@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Account, Category, Tag, ThemeMode } from '../types';
 import { useStore } from '../store';
+import { ledgerState } from '../lib/investments';
 import { ACCOUNT_TYPE_KEYS } from '../data/defaults';
 import { CRYPTO_CURRENCIES, CURRENCIES, FIAT_CURRENCIES, currencyInfo, currencyName, formatMoney, formatNumber } from '../lib/currencies';
 import { accountBalances, totalBalanceMain } from '../lib/stats';
@@ -85,9 +86,10 @@ export function More({ notify }: { notify: (message: string) => void }) {
 
   const displayName = settings.userName.trim() || t('users.unnamed');
 
+  const ledger = ledgerState(state);
   const activeAccounts = useMemo(() => accounts.filter((account) => !account.archived), [accounts]);
-  const balances = useMemo(() => accountBalances(accounts, entries), [accounts, entries]);
-  const totalBalance = useMemo(() => totalBalanceMain(accounts, entries, settings), [accounts, entries, settings]);
+  const balances = useMemo(() => accountBalances(accounts, ledger.entries), [accounts, ledger]);
+  const totalBalance = useMemo(() => totalBalanceMain(accounts, ledger.entries, settings), [accounts, ledger, settings]);
   const enabledCurrencies = useMemo(() => CURRENCIES.filter((currency) => settings.enabledCurrencies.includes(currency.code) || currency.code === settings.mainCurrency), [settings.enabledCurrencies, settings.mainCurrency]);
 
   const usageCount = (categoryId: string) =>
