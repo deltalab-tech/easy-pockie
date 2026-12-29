@@ -205,7 +205,7 @@ export const fr: Record<MessageKey, string> = {
   'recurring.endsOn': 'Se termine le (facultatif)',
   'recurring.removeEnd': 'Supprimer la date de fin',
   'recurring.active': 'Opération récurrente active',
-  'recurring.activeHint': 'En pause, elle ne crée pas de nouvelles opérations.',
+  'recurring.activeHint': 'Si vous décochez, les opérations futures de cette série non encore confirmées sont supprimées. Celles d’aujourd’hui et les précédentes sont conservées.',
   'recurring.deleteTitle': 'Supprimer l’opération récurrente ?',
   'recurring.deleteMessage': 'Les opérations déjà créées seront conservées ; seules les occurrences futures cesseront d’être générées.',
 
@@ -991,4 +991,9 @@ export const fr: Record<MessageKey, string> = {
   'accountAnalysis.noMovement': 'Aucune opération sur ce compte ce mois-ci.',
   'accountAnalysis.empty': 'Aucun compte actif.',
   'accountAnalysis.notes': 'Ne compte que les opérations confirmées et les comptes non archivés. Les totaux en {currency} utilisent les taux actuels.',
+  'recurring.pauseTitle': 'Mettre en pause l’opération récurrente ?',
+  'recurring.pauseSingular': '1 opération future non encore confirmée, datée du {date}, sera supprimée.',
+  'recurring.pausePlural': '{count} opérations futures non encore confirmées seront supprimées, à partir du {date}.',
+  'recurring.pauseNote': 'Celles d’aujourd’hui et les précédentes sont conservées. À la reprise, les futures sont recréées, sans vos modifications.',
+  'recurring.pauseConfirm': 'Mettre en pause et supprimer',
 };

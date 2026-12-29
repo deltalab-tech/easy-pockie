@@ -205,7 +205,7 @@ export const it: Record<MessageKey, string> = {
   'recurring.endsOn': 'Termina il (facoltativo)',
   'recurring.removeEnd': 'Rimuovi data di fine',
   'recurring.active': 'Movimento ricorrente attivo',
-  'recurring.activeHint': 'Quando è in pausa, non crea nuovi movimenti.',
+  'recurring.activeHint': 'Deselezionando, i movimenti futuri di questa serie non ancora confermati vengono eliminati. Quelli di oggi e i precedenti restano.',
   'recurring.deleteTitle': 'Eliminare il movimento ricorrente?',
   'recurring.deleteMessage': 'I movimenti già creati saranno mantenuti; solo le occorrenze future smetteranno di essere generate.',
 
@@ -991,4 +991,9 @@ export const it: Record<MessageKey, string> = {
   'accountAnalysis.noMovement': 'Nessun movimento su questo conto nel mese.',
   'accountAnalysis.empty': 'Nessun conto attivo.',
   'accountAnalysis.notes': 'Considera solo i movimenti confermati e i conti non archiviati. I totali in {currency} usano i tassi attuali.',
+  'recurring.pauseTitle': 'Mettere in pausa il movimento ricorrente?',
+  'recurring.pauseSingular': '1 movimento futuro non ancora confermato, con data {date}, sarà eliminato.',
+  'recurring.pausePlural': '{count} movimenti futuri non ancora confermati saranno eliminati, a partire dal {date}.',
+  'recurring.pauseNote': 'Quelli di oggi e i precedenti restano. Alla riattivazione i futuri vengono ricreati, senza le modifiche fatte.',
+  'recurring.pauseConfirm': 'Metti in pausa ed elimina',
 };

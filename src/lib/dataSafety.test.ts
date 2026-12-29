@@ -7,7 +7,7 @@ import { backupFileName, buildBackupSnapshot, rebaseRates, restoreBackupSecrets 
 import { buildCashflow } from './cashflow';
 import { adjustClosedInvoices, applyDueCardInvoices, dueDateForClosing, invoiceAdjustments } from './creditCard';
 import { DriveError, LEGACY_DRIVE_BACKUP_NAME, remoteChangedElsewhere, uploadBackupToDrive } from './drive';
-import { deleteEntries, deleteImport, postRecurringNow, rescheduleRecurringState, upsertEntries, withEntryStatus } from './entryActions';
+import { deleteEntries, deleteImport, postRecurringNow, previewRecurringPause, rescheduleRecurringState, upsertEntries, withEntryStatus } from './entryActions';
 import { assignImportRefs, isAlreadyImported, parseStatement } from './importers';
 import { ProfilePersistence, type OverflowStorage } from './persistence';
 import { loadProfiles, userStateKey } from './profiles';
@@ -300,6 +300,22 @@ describe('recurrences', () => {
     const moved = upsertEntries(state, [{ ...target, date: '2026-02-12' }]);
     const next = rescheduleRecurringState(moved, { ...rec, occurrenceCount: 6 }, '2026-01-20', 5, target.id);
     expect(february(next).map((entry) => entry.date)).toEqual(['2026-02-12']);
+  });
+
+  it('keeps confirmed future entries when pausing and does not duplicate them when resuming', () => {
+    const today = '2026-01-20';
+    const state = series();
+    const future = state.entries.filter((entry) => entry.recurringId === rec.id && entry.date > today);
+    const confirmed = future[1];
+    const start = { ...state, entries: state.entries.map((entry) => (entry.id === confirmed.id ? { ...entry, status: 'confirmed' as const } : entry)) };
+    expect(previewRecurringPause(start.entries, rec.id, today)).toEqual({ count: future.length - 1, from: future[0].date });
+    const paused = rescheduleRecurringState(start, { ...start.recurring[0], active: false }, today, 5);
+    expect(paused.entries).toHaveLength(start.entries.length - future.length + 1);
+    expect(paused.entries.find((entry) => entry.id === confirmed.id)?.status).toBe('confirmed');
+    expect(previewRecurringPause(paused.entries, rec.id, today)).toBeNull();
+    const resumed = rescheduleRecurringState(paused, { ...paused.recurring[0], active: true }, today, 6);
+    expect(resumed.entries.filter((entry) => entry.date === confirmed.date).map((entry) => entry.id)).toEqual([confirmed.id]);
+    expect(resumed.recurring[0].nextDate).toBe(future[0].date);
   });
 
   it('ends the series when deleting the following occurrences', () => {

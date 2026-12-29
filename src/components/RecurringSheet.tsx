@@ -6,10 +6,12 @@ import { convertCurrency } from '../lib/exchange';
 import { FREQUENCIES, frequencyLabel, occurrenceEndFromCount, recurringFrequencyLabel } from '../lib/recurring';
 import { parseAmountInput } from '../lib/math';
 import { formatDateShort, todayISO } from '../lib/date';
+import { previewRecurringPause, type PausePreview } from '../lib/entryActions';
 import { useT } from '../lib/i18n';
 import { Icon } from './Icons';
 import { ChoiceDialog, Sheet } from './Sheet';
 import { MoneyInput } from './MoneyInput';
+import { PauseRecurringDialog } from './PauseRecurringDialog';
 
 export function RecurringSheet({
   open,
@@ -34,6 +36,7 @@ export function RecurringSheet({
   const [active, setActive] = useState(true);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pausePreview, setPausePreview] = useState<PausePreview | null>(null);
 
   useEffect(() => {
     if (!open || !rec) return;
@@ -49,6 +52,7 @@ export function RecurringSheet({
     setActive(rec.active);
     setError('');
     setConfirmDelete(false);
+    setPausePreview(null);
   }, [open, rec]);
 
   if (!rec) return null;
@@ -57,7 +61,7 @@ export function RecurringSheet({
   const currency = account?.currency ?? rec.currency;
   const operationCurrency = rec.opCurrency || currency;
 
-  const handleSave = () => {
+  const handleSave = (pauseConfirmed = false) => {
     const amount = parseAmountInput(amountText);
     if (!Number.isFinite(amount) || amount <= 0) {
       setError(t('recurring.amountError'));
@@ -73,6 +77,11 @@ export function RecurringSheet({
     }
     if (!description.trim()) {
       setError(t('recurring.descError'));
+      return;
+    }
+    const preview = active ? null : previewRecurringPause(state.entries, rec.id, todayISO());
+    if (preview && !pauseConfirmed) {
+      setPausePreview(preview);
       return;
     }
     const rounded = roundAmount(amount, operationCurrency);
@@ -204,13 +213,21 @@ export function RecurringSheet({
             <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
               <Icon name="trash" size={18} /> {t('common.delete')}
             </button>
-            <button type="button" className="btn btn-primary btn-grow" onClick={handleSave}>
+            <button type="button" className="btn btn-primary btn-grow" onClick={() => handleSave()}>
               <Icon name="check" size={18} /> {t('common.save')}
             </button>
           </div>
         </div>
       </Sheet>
 
+      <PauseRecurringDialog
+        preview={pausePreview}
+        onConfirm={() => {
+          setPausePreview(null);
+          handleSave(true);
+        }}
+        onCancel={() => setPausePreview(null)}
+      />
       <ChoiceDialog
         open={confirmDelete}
         title={t('recurring.scopeTitle')}

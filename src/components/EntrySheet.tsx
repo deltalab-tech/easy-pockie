@@ -18,6 +18,8 @@ import { CURRENCIES, currencyInfo, currencyName, formatMoney, formatMoneyValue, 
 import { nextOccurrenceAfter, occurrenceEndFromCount } from '../lib/recurring';
 import { entryStatus } from '../lib/entryStatus';
 import { accountBalances, uid } from '../lib/stats';
+import { previewRecurringPause, type PausePreview } from '../lib/entryActions';
+import { PauseRecurringDialog } from './PauseRecurringDialog';
 import { convertCurrency, feeModeOf, feeOf, netOperationAmount, rateOrOne, transferAmounts } from '../lib/exchange';
 import { buildInstallmentEntries, MAX_INSTALLMENTS, splitInstallmentAmounts } from '../lib/installments';
 import { resolveDatedRates } from '../lib/rates';
@@ -153,6 +155,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
   const [newTagName, setNewTagName] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteScopeOpen, setDeleteScopeOpen] = useState(false);
+  const [pausePreview, setPausePreview] = useState<PausePreview | null>(null);
   const [error, setError] = useState('');
   const [savedTick, setSavedTick] = useState(false);
   const [receipt, setReceipt] = useState<AttachedReceipt | null>(null);
@@ -202,6 +205,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     setNewTagName('');
     setDeleteScopeOpen(false);
     setConfirmDelete(false);
+    setPausePreview(null);
     setRepeat('none');
     setRepeatInterval(1);
     setRepeatEnd('');
@@ -666,7 +670,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
     setReceiptError('');
   };
 
-  const handleSave = async () => {
+  const handleSave = async (pauseConfirmed = false) => {
     const value = evaluateExpression(expression);
     if (value === null || value <= 0) {
       setError(t('entrySheet.errorAmount'));
@@ -866,6 +870,15 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
       if (receiptToSave) store.saveReceipt(receiptToSave);
       if (removedReceiptId && removedReceiptId !== receiptToSave?.id) store.deleteReceipt(removedReceiptId);
     };
+
+    if (linkedRecurring?.active && !repeatActive && repeat !== 'none' && !pauseConfirmed) {
+      const others = state.entries.filter((item) => item.id !== nextEntry.id);
+      const preview = previewRecurringPause([...others, nextEntry], linkedRecurring.id, today);
+      if (preview) {
+        setPausePreview(preview);
+        return;
+      }
+    }
 
     let recurringCreated = false;
     if (!entry && repeat !== 'none') {
@@ -1624,14 +1637,14 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                   </button>
                 </>
               )}
-              <button type="button" className="key key-save" onClick={handleSave}>
+              <button type="button" className="key key-save" onClick={() => void handleSave()}>
                 <Icon name="check" size={22} />
                 <span>{t('common.save')}</span>
               </button>
             </div>
           ) : (
             <div className="keypad keypad-native">
-              <button type="button" className="key key-save key-save-full" onClick={handleSave}>
+              <button type="button" className="key key-save key-save-full" onClick={() => void handleSave()}>
                 <Icon name="check" size={22} />
                 <span>{t('common.save')}</span>
               </button>
@@ -1663,6 +1676,14 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
         options={categoryOptions}
         value={categoryId}
         onSelect={setCategoryId}
+      />
+      <PauseRecurringDialog
+        preview={pausePreview}
+        onConfirm={() => {
+          setPausePreview(null);
+          void handleSave(true);
+        }}
+        onCancel={() => setPausePreview(null)}
       />
       <ConfirmDialog
         open={confirmDelete}

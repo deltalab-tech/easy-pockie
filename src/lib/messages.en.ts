@@ -205,7 +205,7 @@ export const en: Record<MessageKey, string> = {
   'recurring.endsOn': 'Ends on (optional)',
   'recurring.removeEnd': 'Remove end date',
   'recurring.active': 'Active recurring entry',
-  'recurring.activeHint': 'When paused, it does not create new entries.',
+  'recurring.activeHint': 'When unchecked, future entries of this series that are not yet confirmed are deleted. Entries up to today are kept.',
   'recurring.deleteTitle': 'Delete recurring entry?',
   'recurring.deleteMessage': 'Entries already created will be kept; only future occurrences stop being generated.',
 
@@ -991,4 +991,9 @@ export const en: Record<MessageKey, string> = {
   'accountAnalysis.noMovement': 'No entries in this account this month.',
   'accountAnalysis.empty': 'No active accounts.',
   'accountAnalysis.notes': 'Counts only confirmed entries and accounts that are not archived. Totals in {currency} use the current rates.',
+  'recurring.pauseTitle': 'Pause recurring entry?',
+  'recurring.pauseSingular': '1 future entry not yet confirmed will be deleted, dated {date}.',
+  'recurring.pausePlural': '{count} future entries not yet confirmed will be deleted, starting {date}.',
+  'recurring.pauseNote': 'Entries up to today are kept. When you resume, the future ones are created again, without any edits you made to them.',
+  'recurring.pauseConfirm': 'Pause and delete',
 };

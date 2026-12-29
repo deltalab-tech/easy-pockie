@@ -5,7 +5,9 @@ import { budgetStatuses, type BudgetStatus } from '../lib/budgets';
 import { formatMoney } from '../lib/currencies';
 import { formatDateShort, todayISO } from '../lib/date';
 import { recurringFrequencyLabel, upcomingOccurrences } from '../lib/recurring';
+import { previewRecurringPause, type PausePreview } from '../lib/entryActions';
 import { useT } from '../lib/i18n';
+import { PauseRecurringDialog } from '../components/PauseRecurringDialog';
 import { MonthNav } from '../components/MonthNav';
 import { BudgetSheet } from '../components/BudgetSheet';
 import { RecurringSheet } from '../components/RecurringSheet';
@@ -47,6 +49,12 @@ export function Planning({
   }, [statuses]);
 
   const upcoming = useMemo(() => upcomingOccurrences(recurring, todayISO(), 30, 12), [recurring]);
+  const [pauseTarget, setPauseTarget] = useState<{ id: string; preview: PausePreview } | null>(null);
+  const toggleRecurring = (rec: Recurring) => {
+    const preview = rec.active ? previewRecurringPause(state.entries, rec.id, todayISO()) : null;
+    if (preview) setPauseTarget({ id: rec.id, preview });
+    else setRecurringActive(rec.id, !rec.active);
+  };
   const activeRecurring = useMemo(() => [...recurring].sort((a, b) => Number(b.active) - Number(a.active) || a.nextDate.localeCompare(b.nextDate)), [recurring]);
   const deleteFutureEntries = useMemo(() => {
     if (!deleteTarget) return [];
@@ -265,7 +273,7 @@ export function Planning({
                         </strong>
                       </div>
                       <div className="recurring-actions">
-                        <button type="button" className="btn btn-ghost btn-xs" onClick={() => setRecurringActive(rec.id, !rec.active)}>
+                        <button type="button" className="btn btn-ghost btn-xs" onClick={() => toggleRecurring(rec)}>
                           <Icon name={rec.active ? 'close' : 'check'} size={14} /> {rec.active ? t('planning.pause') : t('planning.resume')}
                         </button>
                         <button type="button" className="btn btn-ghost btn-xs" onClick={() => openEditRecurring(rec)}>
@@ -297,6 +305,14 @@ export function Planning({
         notify={notify}
       />
 
+      <PauseRecurringDialog
+        preview={pauseTarget?.preview ?? null}
+        onConfirm={() => {
+          if (pauseTarget) setRecurringActive(pauseTarget.id, false);
+          setPauseTarget(null);
+        }}
+        onCancel={() => setPauseTarget(null)}
+      />
       <RecurringSheet open={recurringSheetOpen} onClose={() => setRecurringSheetOpen(false)} rec={editingRecurring} notify={notify} />
 
       <EntrySheet open={newRecurringOpen} onClose={() => setNewRecurringOpen(false)} startRecurring notify={notify} />

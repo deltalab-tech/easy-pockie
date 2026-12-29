@@ -205,7 +205,7 @@ export const de: Record<MessageKey, string> = {
   'recurring.endsOn': 'Endet am (optional)',
   'recurring.removeEnd': 'Enddatum entfernen',
   'recurring.active': 'Aktiver wiederkehrender Eintrag',
-  'recurring.activeHint': 'Wenn pausiert, werden keine neuen Einträge erstellt.',
+  'recurring.activeHint': 'Beim Deaktivieren werden zukünftige, noch nicht bestätigte Einträge dieser Serie gelöscht. Einträge bis heute bleiben erhalten.',
   'recurring.deleteTitle': 'Wiederkehrenden Eintrag löschen?',
   'recurring.deleteMessage': 'Bereits erstellte Einträge bleiben erhalten; nur zukünftige Vorkommen werden nicht mehr erzeugt.',
 
@@ -991,4 +991,9 @@ export const de: Record<MessageKey, string> = {
   'accountAnalysis.noMovement': 'Keine Buchungen auf diesem Konto in diesem Monat.',
   'accountAnalysis.empty': 'Keine aktiven Konten.',
   'accountAnalysis.notes': 'Berücksichtigt nur bestätigte Buchungen und nicht archivierte Konten. Summen in {currency} verwenden die aktuellen Kurse.',
+  'recurring.pauseTitle': 'Wiederkehrenden Eintrag pausieren?',
+  'recurring.pauseSingular': '1 zukünftiger, noch nicht bestätigter Eintrag vom {date} wird gelöscht.',
+  'recurring.pausePlural': '{count} zukünftige, noch nicht bestätigte Einträge ab {date} werden gelöscht.',
+  'recurring.pauseNote': 'Einträge bis heute bleiben erhalten. Beim Fortsetzen werden die zukünftigen neu erstellt, ohne deine Änderungen daran.',
+  'recurring.pauseConfirm': 'Pausieren und löschen',
 };

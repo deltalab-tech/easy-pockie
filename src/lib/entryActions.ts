@@ -1,5 +1,6 @@
 import type { AppState, Entry, EntryStatus, ImportRecord, Recurring } from '../types';
 import { applyDueCardInvoices } from './creditCard';
+import { isRealizedEntry } from './entryStatus';
 import {
   advanceOccurrence,
   anchorDayOf,
@@ -47,6 +48,22 @@ export function createRecurringSeriesState(prev: AppState, rec: Recurring, first
   };
 }
 
+/** Future entries the series may remove or rebuild. Confirmed ones always stay. */
+function isReplaceable(entry: Entry, recurringId: string, today: string): boolean {
+  return entry.recurringId === recurringId && entry.date > today && !isRealizedEntry(entry);
+}
+
+export interface PausePreview {
+  count: number;
+  from: string;
+}
+
+/** What pausing would remove, or null when there is nothing to remove. */
+export function previewRecurringPause(entries: Entry[], recurringId: string, today: string): PausePreview | null {
+  const dates = entries.filter((entry) => isReplaceable(entry, recurringId, today)).map((entry) => entry.date).sort();
+  return dates.length > 0 ? { count: dates.length, from: dates[0] } : null;
+}
+
 export function rescheduleRecurringState(
   prev: AppState,
   rec: Recurring,
@@ -66,7 +83,7 @@ export function rescheduleRecurringState(
       : new Set<string>();
   const keepId = keepEntry && (keepEntry.date <= today || scheduledDates.has(occurrenceDate(keepEntry))) ? keepEntry.id : null;
   const removedFuture = prev.entries.filter(
-    (entry) => entry.recurringId === rec.id && entry.date > today && entry.id !== keepId,
+    (entry) => isReplaceable(entry, rec.id, today) && entry.id !== keepId,
   );
   const removeIds = new Set(removedFuture.map((entry) => entry.id));
   const remainingEntries = prev.entries.filter((entry) => !removeIds.has(entry.id));
@@ -83,8 +100,10 @@ export function rescheduleRecurringState(
   const generatedFuture = rec.active
     ? recurringEntriesForRange(rec, base, today, today, now).filter((entry) => !existingFutureDates.has(entry.date))
     : [];
+  // A confirmed entry kept from an earlier schedule must not become the next date of the new one.
+  const onSchedule = new Set(rec.active ? recurringOccurrenceDates(rec, today, recurringMaterializationWindow(rec, today)) : []);
   const futureDates = [
-    ...existingFutureDates,
+    ...[...existingFutureDates].filter((date) => onSchedule.has(date)),
     ...generatedFuture.map((entry) => entry.date),
   ].sort();
   const nextDate = rec.active

@@ -203,7 +203,7 @@ export const pt = {
   'recurring.endsOn': 'Termina em (opcional)',
   'recurring.removeEnd': 'Remover data final',
   'recurring.active': 'Recorrência ativa',
-  'recurring.activeHint': 'Quando pausada, não gera novos lançamentos.',
+  'recurring.activeHint': 'Ao desmarcar, os lançamentos futuros ainda não confirmados desta série serão excluídos. Os de hoje e os anteriores são mantidos.',
   'recurring.deleteTitle': 'Excluir recorrência?',
   'recurring.deleteMessage': 'Os lançamentos já criados serão mantidos; apenas as próximas ocorrências deixaram de ser geradas.',
 
@@ -989,6 +989,11 @@ export const pt = {
   'accountAnalysis.noMovement': 'Nenhum lançamento nesta conta no mês.',
   'accountAnalysis.empty': 'Nenhuma conta ativa.',
   'accountAnalysis.notes': 'Considera só lançamentos confirmados e contas não arquivadas. Os totais em {currency} usam as cotações atuais.',
+  'recurring.pauseTitle': 'Pausar recorrência?',
+  'recurring.pauseSingular': '1 lançamento futuro ainda não confirmado será excluído, com data de {date}.',
+  'recurring.pausePlural': '{count} lançamentos futuros ainda não confirmados serão excluídos, a partir de {date}.',
+  'recurring.pauseNote': 'Os de hoje e os anteriores são mantidos. Ao reativar, os futuros são recriados, sem as edições feitas neles.',
+  'recurring.pauseConfirm': 'Pausar e excluir',
 } as const;
 
 export type MessageKey = keyof typeof pt;

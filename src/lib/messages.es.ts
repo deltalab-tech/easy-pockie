@@ -205,7 +205,7 @@ export const es: Record<MessageKey, string> = {
   'recurring.endsOn': 'Termina el (opcional)',
   'recurring.removeEnd': 'Quitar fecha final',
   'recurring.active': 'Recurrencia activa',
-  'recurring.activeHint': 'Cuando está pausada, no genera nuevos movimientos.',
+  'recurring.activeHint': 'Al desmarcar, se eliminan los movimientos futuros de esta serie aún no confirmados. Los de hoy y los anteriores se conservan.',
   'recurring.deleteTitle': '¿Eliminar recurrencia?',
   'recurring.deleteMessage': 'Los movimientos ya creados se mantendrán; solo dejarán de generarse las próximas ocurrencias.',
 
@@ -991,4 +991,9 @@ export const es: Record<MessageKey, string> = {
   'accountAnalysis.noMovement': 'Ningún movimiento en esta cuenta este mes.',
   'accountAnalysis.empty': 'Ninguna cuenta activa.',
   'accountAnalysis.notes': 'Solo considera movimientos confirmados y cuentas no archivadas. Los totales en {currency} usan las cotizaciones actuales.',
+  'recurring.pauseTitle': '¿Pausar la recurrencia?',
+  'recurring.pauseSingular': 'Se eliminará 1 movimiento futuro aún no confirmado, con fecha {date}.',
+  'recurring.pausePlural': 'Se eliminarán {count} movimientos futuros aún no confirmados, a partir del {date}.',
+  'recurring.pauseNote': 'Los de hoy y los anteriores se conservan. Al reactivarla, los futuros se crean de nuevo, sin las ediciones hechas en ellos.',
+  'recurring.pauseConfirm': 'Pausar y eliminar',
 };
