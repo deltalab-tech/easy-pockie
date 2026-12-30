@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Account, Category, Tag, ThemeMode } from '../types';
+import type { Account, Category, DateFormat, DecimalSeparator, Tag, ThemeMode } from '../types';
 import { useStore } from '../store';
 import { ledgerState } from '../lib/investments';
 import { ACCOUNT_TYPE_KEYS } from '../data/defaults';
-import { CRYPTO_CURRENCIES, CURRENCIES, FIAT_CURRENCIES, currencyInfo, currencyName, formatMoney, formatNumber } from '../lib/currencies';
+import { CRYPTO_CURRENCIES, CURRENCIES, FIAT_CURRENCIES, currencyInfo, currencyName, formatMoney, formatNumber, numberSeparators } from '../lib/currencies';
 import { accountBalances, totalBalanceMain } from '../lib/stats';
 import { profileInitials } from '../lib/profiles';
 import { parseAmountInput } from '../lib/math';
+import { dateFormatPattern, formatDateTime } from '../lib/date';
 import { getLocale, useT } from '../lib/i18n';
 import { LanguageSelect } from '../components/LanguageSelect';
 import { BackupPanel } from '../components/BackupPanel';
@@ -28,7 +29,7 @@ function formatRateText(rate: number): string {
   // Small rates (a real in bitcoins, for instance) need significant digits, not a fixed number of decimals.
   const decimals = Math.min(20, Math.max(6, 6 - Math.floor(Math.log10(rate))));
   const fixed = rate.toFixed(decimals).replace(/\.?0+$/, '');
-  return getLocale() === 'en-US' ? fixed : fixed.replace('.', ',');
+  return fixed.replace('.', numberSeparators().decimal);
 }
 
 function RateInput({ code, mainCurrency, rate, onCommit }: { code: string; mainCurrency: string; rate: number; onCommit: (value: number) => void }) {
@@ -422,6 +423,36 @@ export function More({ notify }: { notify: (message: string) => void }) {
             </div>
             <LanguageSelect label={t('more.language')} />
             <p className="hint-line">{t('more.languageHint')}</p>
+            <label className="labeled-input setting-field">
+              <span>{t('more.decimalSeparator')}</span>
+              <select
+                className="text-input"
+                value={settings.decimalSeparator}
+                onChange={(event) => store.updateSettings({ decimalSeparator: event.target.value as DecimalSeparator })}
+              >
+                {(['auto', 'point', 'comma'] as const).map((option) => {
+                  const { group, decimal } = numberSeparators(getLocale(), option);
+                  return (
+                    <option key={option} value={option}>
+                      {`${t(`more.decimal.${option}`)} — 1${group}234${decimal}56`}
+                    </option>
+                  );
+                })}
+              </select>
+              <small className="field-hint">{t('more.decimalSeparatorHint')}</small>
+            </label>
+            <label className="labeled-input setting-field">
+              <span>{t('more.dateFormat')}</span>
+              <select className="text-input" value={settings.dateFormat} onChange={(event) => store.updateSettings({ dateFormat: event.target.value as DateFormat })}>
+                <option value="auto">{t('more.decimal.auto')}</option>
+                {(['dmy', 'mdy', 'ymd'] as const).map((option) => (
+                  <option key={option} value={option}>
+                    {dateFormatPattern(option)}
+                  </option>
+                ))}
+              </select>
+              <small className="field-hint">{t('more.dateFormatHint')}</small>
+            </label>
             <label className="toggle-row">
               <span>
                 <strong>{t('more.virtualKeypad')}</strong>
@@ -519,7 +550,7 @@ export function More({ notify }: { notify: (message: string) => void }) {
                       ? store.rates.error
                       : store.rates.updatedAt
                         ? t('rates.updatedAt', {
-                            date: new Date(store.rates.updatedAt).toLocaleString(getLocale()),
+                            date: formatDateTime(store.rates.updatedAt),
                             source: store.rates.source || 'Yahoo Finance',
                           })
                         : t('rates.never')}
@@ -575,6 +606,11 @@ export function More({ notify }: { notify: (message: string) => void }) {
             <p>
               <a className="repo-link" href="./privacy.html" target="_blank" rel="noreferrer">
                 {t('more.privacyPolicy')}
+              </a>
+            </p>
+            <p>
+              <a className="repo-link" href="./terms.html" target="_blank" rel="noreferrer">
+                {t('more.termsOfUse')}
               </a>
             </p>
             <p className="muted small">{t('more.aboutPwa')}</p>

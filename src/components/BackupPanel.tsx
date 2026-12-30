@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import { useStore } from '../store';
 import { backupFileName, serializeBackup } from '../lib/backup';
-import { todayISO } from '../lib/date';
+import { formatDateTime, todayISO } from '../lib/date';
 import { downloadBlob, downloadText } from '../lib/download';
-import { getLocale, useT } from '../lib/i18n';
+import { useT } from '../lib/i18n';
 import { investmentsToCsv } from '../lib/investmentsCsv';
 import { entriesToCsv } from '../lib/stats';
 import { createZip } from '../lib/zip';
@@ -76,7 +76,7 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
   const drive = store.drive;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const lastSyncedLabel = settings.driveLastSyncedAt
-    ? t('drive.lastSync', { date: new Date(settings.driveLastSyncedAt).toLocaleString(getLocale()) })
+    ? t('drive.lastSync', { date: formatDateTime(settings.driveLastSyncedAt) })
     : t('drive.neverSynced');
 
   return (
@@ -91,9 +91,6 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => fileInputRef.current?.click()}>
             <Icon name="upload" size={18} /> {t('more.importJson')}
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={handleExportSheets}>
-            <Icon name="download" size={18} /> {t('more.exportSheets')}
           </button>
           <input
             ref={fileInputRef}
@@ -121,9 +118,6 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
         <BackupPasswordSettings notify={notify} />
         <p className="hint-line">
           <Icon name="info" size={14} /> {t('more.dataHint')}
-        </p>
-        <p className="hint-line">
-          <Icon name="info" size={14} /> {t('more.sheetsHint')}
         </p>
       </section>
 
@@ -219,6 +213,20 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
             onChange={(event) => store.updateSettings({ driveAutoSync: event.target.checked, driveSyncPaused: false })}
           />
         </label>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>{t('more.sheetsTitle')}</h2>
+        </div>
+        <div className="data-actions">
+          <button type="button" className="btn btn-ghost" onClick={handleExportSheets}>
+            <Icon name="download" size={18} /> {t('more.exportSheets')}
+          </button>
+        </div>
+        <p className="hint-line">
+          <Icon name="info" size={14} /> {t('more.sheetsHint')}
+        </p>
       </section>
 
       <ConfirmDialog

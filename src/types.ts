@@ -5,6 +5,12 @@ export type EntryType = 'expense' | 'income' | 'transfer';
 
 export type EntryStatus = 'pending' | 'confirmed' | 'not_done';
 
+/** `auto` follows the language. */
+export type DecimalSeparator = 'auto' | 'point' | 'comma';
+
+/** `auto` follows the language. */
+export type DateFormat = 'auto' | 'dmy' | 'mdy' | 'ymd';
+
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 export type AccountType = 'cash' | 'checking' | 'savings' | 'credit' | 'investment' | 'other';
@@ -268,6 +274,8 @@ export interface Settings {
   theme: ThemeMode;
   language: Language;
   virtualKeypad: boolean;
+  decimalSeparator: DecimalSeparator;
+  dateFormat: DateFormat;
   driveClientId: string;
   driveAutoSync: boolean;
   driveLastSyncedAt: number | null;

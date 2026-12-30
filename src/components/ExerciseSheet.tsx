@@ -8,6 +8,7 @@ import { useT } from '../lib/i18n';
 import { assetOperations, contractSizeOf, exerciseKind, exerciseOperations, lastPremiumMode, quantityAt, summarizeAsset, underlyingOf, type PremiumMode } from '../lib/investments';
 import { uid } from '../lib/stats';
 import { AssetFields } from './AssetFields';
+import { DateInput } from './DateInput';
 import { Icon } from './Icons';
 import { MoneyInput } from './MoneyInput';
 import { AccountPicker, AssetPicker, NEW_ASSET } from './PickerField';
@@ -116,7 +117,7 @@ export function ExerciseSheet({ option, onClose, notify }: { option: InvestmentA
         <div className="form-row">
           <label className="labeled-input">
             <span>{t('invest.date')}</span>
-            <input type="date" className="text-input" value={date} max={today} onChange={(event) => setDate(event.target.value)} />
+            <DateInput className="text-input" value={date} max={today} onChange={setDate} />
           </label>
           <AccountPicker label={t('invest.cashAccount')} accounts={accounts} value={accountId} onSelect={setAccountId} />
         </div>

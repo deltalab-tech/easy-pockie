@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Account, AppState, Budget, Category, Entry, EntryStatus, ImportRecord, InvestmentAsset, InvestmentOperation, Receipt, Recurring, Tag, ThemeMode } from './types';
 import { createInitialState, defaultAccounts, localizeState, sampleState } from './data/defaults';
-import { defaultRatesFor, setBitcoinInSats } from './lib/currencies';
+import { defaultRatesFor, setBitcoinInSats, setDecimalSeparator } from './lib/currencies';
 import {
   applyAutomations,
   createRecurringSeriesState,
@@ -15,7 +15,7 @@ import {
   type DeleteScope,
 } from './lib/entryActions';
 import { adjustClosedInvoices, applyDueCardInvoices, invoiceAdjustments, type InvoiceAdjustment } from './lib/creditCard';
-import { todayISO } from './lib/date';
+import { formatDateTime, setDateFormat, todayISO } from './lib/date';
 import { uid } from './lib/stats';
 import { buildRatesFromUsdQuotes, fetchYahooQuotes, mergeRates } from './lib/rates';
 import { serializeBackup, normalizeCardAccountsForBackup, restoreBackupSecrets } from './lib/backup';
@@ -213,6 +213,8 @@ function contentSignature(state: AppState): string {
       theme: settings.theme,
       language: settings.language,
       virtualKeypad: settings.virtualKeypad,
+      decimalSeparator: settings.decimalSeparator,
+      dateFormat: settings.dateFormat,
       driveClientId: settings.driveClientId,
       driveAutoSync: settings.driveAutoSync,
       aiProvider: settings.aiProvider,
@@ -315,6 +317,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const locked = Boolean(activeProfile && activeProfile.state.settings.appLockEnabled && !appUnlocked);
   stateRef.current = state;
   setBitcoinInSats(state.settings.btcInSats);
+  setDecimalSeparator(state.settings.decimalSeparator);
+  setDateFormat(state.settings.dateFormat);
 
   const persistDriveSession = useCallback((userId: string, token: DriveToken | null, email: string | null) => {
     if (!userId) return;
@@ -740,7 +744,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const settings = stateRef.current?.settings;
     if (settings?.ratesUpdatedAt) {
       return `${tr(baseKey)} ${tr('rates.basedOnLast', {
-        date: new Date(settings.ratesUpdatedAt).toLocaleString(getLocale()),
+        date: formatDateTime(settings.ratesUpdatedAt),
         source: settings.ratesSource || 'Yahoo Finance',
       })}`;
     }
@@ -1319,6 +1323,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         fresh.settings.userName = resolvedName;
         fresh.settings.language = lang;
         fresh.settings.sampleDataActive = sample;
+        // Made-up values have nothing to hide; hiding comes back when they are deleted.
+        fresh.settings.hideValuesByDefault = !sample;
         fresh.settings.dataUpdatedAt = Date.now();
         let nextState: AppState;
         if (sample) {
@@ -1641,7 +1647,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const currency = prev.settings.mainCurrency;
           const lang = prev.settings.language;
           const fresh = createInitialState(currency, lang);
-          fresh.settings = { ...prev.settings, onboarded: true, sampleDataActive: false, dataUpdatedAt: Date.now() };
+          fresh.settings = { ...prev.settings, onboarded: true, sampleDataActive: false, hideValuesByDefault: prev.settings.sampleDataActive || prev.settings.hideValuesByDefault, dataUpdatedAt: Date.now() };
           fresh.accounts = defaultAccounts(currency, lang);
           return fresh;
         });

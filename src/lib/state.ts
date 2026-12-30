@@ -65,6 +65,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     theme,
     language: normalizeLanguage(raw.language),
     virtualKeypad: raw.virtualKeypad !== false,
+    decimalSeparator: raw.decimalSeparator === 'point' || raw.decimalSeparator === 'comma' ? raw.decimalSeparator : 'auto',
+    dateFormat: raw.dateFormat === 'dmy' || raw.dateFormat === 'mdy' || raw.dateFormat === 'ymd' ? raw.dateFormat : 'auto',
     driveClientId: typeof raw.driveClientId === 'string' ? raw.driveClientId.trim().slice(0, 200) : '',
     driveAutoSync: raw.driveAutoSync !== false,
     driveLastSyncedAt: lastSynced,

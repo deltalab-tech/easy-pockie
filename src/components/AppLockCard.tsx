@@ -199,6 +199,11 @@ export function AppLockCard({ notify }: { notify: (message: string) => void }) {
             <p className="hint-line">
               <Icon name="lock" size={14} /> {t('lock.intro')}
             </p>
+            {passkeysSupported && settings.appLockPasskey && (
+              <p className="hint-line">
+                <Icon name="info" size={14} /> {t('lock.passkeyReady')}
+              </p>
+            )}
             <button type="button" className="btn btn-primary btn-block" onClick={() => resetForm('setup')}>
               <Icon name="lock" size={18} /> {t('lock.enable')}
             </button>

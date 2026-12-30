@@ -1,8 +1,9 @@
-import type { AppState, Settings } from '../types';
+import type { AppState, InvestmentAsset, Settings } from '../types';
 import { defaultRatesFor } from './currencies';
 import { LOCK_SETTINGS_RESET, lockSettingsOf, mergePasskeySettings } from './appLock';
 import { canEncryptBackups, encryptBackup } from './backupCrypto';
 import { tr } from './i18n';
+import { mergeAssetPrices } from './assetPrices';
 
 export const BACKUP_FILE_PREFIX = 'easy-pockie-backup-';
 
@@ -34,6 +35,24 @@ export function normalizeCardAccountsForBackup(state: AppState): AppState {
   return changed ? { ...state, accounts } : state;
 }
 
+/** Fetched prices, like exchange rates, are looked up again by each device; only the ones typed by the user are kept. */
+function withoutFetchedPrices({ priceCheckedAt: _checked, ...asset }: InvestmentAsset): InvestmentAsset {
+  return { ...asset, prices: asset.prices.filter((point) => point.manual) };
+}
+
+/** Keeps showing the prices this device already had until they are looked up again. */
+function restoreFetchedPrices(incoming: AppState, current: AppState): InvestmentAsset[] {
+  const known = new Map(current.assets.map((asset) => [asset.id, asset]));
+  // The rates stored with the prices are relative to the main currency.
+  const sameCurrency = incoming.settings.mainCurrency === current.settings.mainCurrency;
+  return incoming.assets.map((asset) => {
+    const local = known.get(asset.id);
+    if (!sameCurrency || !local || local.symbol !== asset.symbol || local.currency !== asset.currency) return asset;
+    const fetched = local.prices.filter((point) => !point.manual);
+    return fetched.length > 0 ? { ...withoutFetchedPrices(asset), prices: mergeAssetPrices(asset.prices, fetched) } : asset;
+  });
+}
+
 export function buildBackupSnapshot(state: AppState, syncedAt?: number): AppState {
   const keepKeys = backupIncludesAiKeys(state.settings);
   const settings: Settings = {
@@ -52,7 +71,7 @@ export function buildBackupSnapshot(state: AppState, syncedAt?: number): AppStat
   if (!keepKeys) {
     settings.aiOwnApiKey = '';
   }
-  return normalizeCardAccountsForBackup({ ...state, settings });
+  return normalizeCardAccountsForBackup({ ...state, assets: state.assets.map(withoutFetchedPrices), settings });
 }
 
 /** Backup text, encrypted when a password is set. Numbers, dates and codes never depend on the language. */
@@ -76,6 +95,7 @@ export function restoreBackupSecrets(incoming: AppState, current: AppState | nul
     endpoint(api) === endpoint(current.settings) && incoming.settings.aiProvider === current.settings.aiProvider;
   return {
     ...incoming,
+    assets: restoreFetchedPrices(incoming, current),
     settings: {
       ...incoming.settings,
       aiOwnBaseUrl: api.aiOwnBaseUrl,
@@ -92,7 +112,8 @@ export function restoreBackupSecrets(incoming: AppState, current: AppState | nul
       backupKey: current.settings.backupKey ?? null,
       driveReconnectNoticeDismissed: current.settings.driveReconnectNoticeDismissed,
       driveSyncPaused: current.settings.driveSyncPaused,
-      hideValuesByDefault: current.settings.hideValuesByDefault,
+      // Values are shown only because of the sample data; real data coming in hides them again.
+      hideValuesByDefault: current.settings.hideValuesByDefault || (current.settings.sampleDataActive && !incoming.settings.sampleDataActive),
       ...lockSettingsOf(current.settings),
       ...mergePasskeySettings(incoming.settings, current.settings),
     },

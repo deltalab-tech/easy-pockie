@@ -217,7 +217,7 @@ export function Planning({
                         <button type="button" key={`${rec.id}-${date}`} className="upcoming-row" onClick={() => openEditRecurring(rec)}>
                           <span className="upcoming-date">
                             <strong>{date.slice(8, 10)}</strong>
-                            <small>{formatDateShort(date).slice(3, 5)}</small>
+                            <small>{date.slice(5, 7)}</small>
                           </span>
                           <span className="avatar avatar-sm" style={{ background: `${info.color}22` }}>
                             {info.icon}

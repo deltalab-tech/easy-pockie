@@ -482,7 +482,8 @@ describe('inconsistency detection and account evaluation', () => {
     expect(ids).toContain('local-receipt-total-e4');
     expect(ids).toContain('local-uncategorized');
     expect(ids).not.toContain('local-future');
-    expect(ids).toContain('local-credit-acc-credit');
+    // An open bill is normal; only an overdue one is reported.
+    expect(ids).not.toContain('local-credit-acc-credit');
     expect(ids).toContain('local-negative-acc-neg');
     expect(ids).toContain('local-budget-b1');
     expect(issues.every((issue) => issue.source === 'local')).toBe(true);

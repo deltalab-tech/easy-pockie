@@ -10,6 +10,7 @@ import { rateOrOne } from '../lib/exchange';
 import { uid } from '../lib/stats';
 import { AmountFields, amountValues, EMPTY_AMOUNTS } from './AmountFields';
 import { AssetFields } from './AssetFields';
+import { DateInput } from './DateInput';
 import { Icon } from './Icons';
 import { MoneyInput } from './MoneyInput';
 import { AccountPicker } from './PickerField';
@@ -117,7 +118,7 @@ export function PriceSheet({ asset, onClose, notify }: AssetSheetProps) {
           <strong>{asset.name}</strong>
           <label className="labeled-input">
             <span>{t('invest.date')}</span>
-            <input type="date" className="text-input" value={date} max={today} onChange={(event) => setDate(event.target.value)} />
+            <DateInput className="text-input" value={date} max={today} onChange={setDate} />
           </label>
           <div className="form-row">
             {(['unit', 'total'] as const).map((field) => (
@@ -233,7 +234,7 @@ export function RollSheet({ asset, onClose, notify, onSaved }: AssetSheetProps &
           <div className="form-row">
             <label className="labeled-input">
               <span>{t('invest.date')}</span>
-              <input type="date" className="text-input" value={date} max={today} onChange={(event) => setDate(event.target.value)} />
+              <DateInput className="text-input" value={date} max={today} onChange={setDate} />
             </label>
             <AccountPicker label={t('invest.cashAccount')} accounts={accounts} value={accountId} onSelect={setAccountId} />
           </div>

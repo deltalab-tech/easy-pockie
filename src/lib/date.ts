@@ -1,3 +1,4 @@
+import type { DateFormat } from '../types';
 import { getLocale, tr } from './i18n';
 
 export function pad2(value: number): string {
@@ -73,6 +74,7 @@ export function formatDayLabel(iso: string, today: string = todayISO()): string 
   const yesterday = addDays(today, -1);
   if (iso === yesterday) return tr('date.yesterday');
   const date = parseISO(iso);
+  if (dateFormat !== 'auto') return `${new Intl.DateTimeFormat(getLocale(), { weekday: 'short' }).format(date).replace('.', '')}, ${formatDateShort(iso)}`;
   if (date.getFullYear() === parseISO(today).getFullYear()) {
     try {
       return new Intl.DateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', month: 'short' }).format(date).replace(/\./g, '');
@@ -87,8 +89,56 @@ export function formatDayLabel(iso: string, today: string = todayISO()): string 
   }
 }
 
+let dateFormat: DateFormat = 'auto';
+
+export function setDateFormat(value: DateFormat | undefined): void {
+  dateFormat = value ?? 'auto';
+}
+
+export function getDateFormat(): DateFormat {
+  return dateFormat;
+}
+
+export function dateFormatPattern(format: Exclude<DateFormat, 'auto'>): string {
+  return { dmy: 'DD-MM-YYYY', mdy: 'MM-DD-YYYY', ymd: 'YYYY-MM-DD' }[format];
+}
+
+/** Adds the hyphens while the digits are typed. */
+export function maskDate(text: string, format: Exclude<DateFormat, 'auto'>): string {
+  // Complete groups typed with other separators, or with a single digit, are kept as they are.
+  if (/\d[^\d-]|(^|-)\d-/.test(text)) return text;
+  const digits = text.replace(/\D/g, '').slice(0, 8);
+  const sizes = format === 'ymd' ? [4, 2, 2] : [2, 2, 4];
+  const groups: string[] = [];
+  let start = 0;
+  for (const size of sizes) {
+    if (start < digits.length) groups.push(digits.slice(start, start + size));
+    start += size;
+  }
+  return groups.join('-') + (text.endsWith('-') && groups.length < 3 && digits.length === sizes.slice(0, groups.length).reduce((sum, size) => sum + size, 0) ? '-' : '');
+}
+
+/** ISO date typed in the chosen order; null while it is incomplete or does not exist. */
+export function parseDateInput(text: string, format: Exclude<DateFormat, 'auto'>): string | null {
+  const parts = text.split(/\D+/).filter(Boolean);
+  if (parts.length !== 3) return null;
+  const [year, month, day] = format === 'ymd' ? parts : format === 'mdy' ? [parts[2], parts[0], parts[1]] : [parts[2], parts[1], parts[0]];
+  if (year.length !== 4 || month.length > 2 || day.length > 2) return null;
+  const iso = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  return toISO(parseISO(iso)) === iso ? iso : null;
+}
+
+export function formatDateTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  if (dateFormat === 'auto') return date.toLocaleString(getLocale());
+  return `${formatDateShort(toISO(date))} ${date.toLocaleTimeString(getLocale())}`;
+}
+
 export function formatDateShort(iso: string): string {
   const [year, month, day] = iso.split('-');
+  if (dateFormat === 'ymd') return iso;
+  if (dateFormat === 'mdy') return `${month}-${day}-${year}`;
+  if (dateFormat === 'dmy') return `${day}-${month}-${year}`;
   if (getLocale() === 'en-US') return `${month}/${day}/${year}`;
   return `${day}/${month}/${year}`;
 }

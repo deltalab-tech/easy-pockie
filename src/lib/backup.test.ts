@@ -12,6 +12,8 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     mainCurrency: 'BRL',
     enabledCurrencies: ['BRL', 'USD'],
     btcInSats: false,
+    decimalSeparator: 'auto',
+    dateFormat: 'auto',
     rates: { BRL: 1, USD: 5 },
     ratesUpdatedAt: null,
     ratesSource: '',

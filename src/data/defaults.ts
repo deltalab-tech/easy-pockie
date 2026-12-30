@@ -179,6 +179,8 @@ export function DEFAULT_SETTINGS(mainCurrency = 'USD', lang: Language = getLangu
     theme: 'system',
     language: lang,
     virtualKeypad: true,
+    decimalSeparator: 'auto',
+    dateFormat: 'auto',
     driveClientId: '',
     driveAutoSync: true,
     driveLastSyncedAt: null,

@@ -1,8 +1,9 @@
 import type { AppState, Entry } from '../types';
 import { accountBalances, totalBalanceMain } from './stats';
+import { overdueInvoice } from './creditCard';
 import { ledgerState } from './investments';
 import { budgetStatuses, entryMainAmount } from './budgets';
-import { addMonthsToKey, currentMonthKey, todayISO } from './date';
+import { addMonthsToKey, currentMonthKey, formatDateShort, todayISO } from './date';
 import { formatMoney, formatMoneyValue } from './currencies';
 import { translate, type Language } from './i18n';
 import { normalizeText } from './parse';
@@ -105,7 +106,7 @@ export function detectLocalIssues(state: AppState, options: { raw?: boolean } = 
       detail: t('issues.duplicateDetail', {
         description: entry.description || t('common.uncategorized'),
         amount: money(entry.amount, entry.currency),
-        date: entry.date,
+        date: formatDateShort(entry.date),
       }),
       suggestion,
       entryId: group[1].id,
@@ -131,7 +132,7 @@ export function detectLocalIssues(state: AppState, options: { raw?: boolean } = 
         id: `local-account-${entry.id}`,
         severity: 'error',
         title: t('issues.missingAccountTitle'),
-        detail: t('issues.missingAccountDetail', { description: entry.description, date: entry.date }),
+        detail: t('issues.missingAccountDetail', { description: entry.description, date: formatDateShort(entry.date) }),
         suggestion: missingAccountSuggestion,
         entryId: entry.id,
         source: 'local',
@@ -143,7 +144,7 @@ export function detectLocalIssues(state: AppState, options: { raw?: boolean } = 
         id: `local-rate-${entry.id}`,
         severity: 'error',
         title: t('issues.invalidRateTitle'),
-        detail: t('issues.invalidRateDetail', { description: entry.description, date: entry.date }),
+        detail: t('issues.invalidRateDetail', { description: entry.description, date: formatDateShort(entry.date) }),
         suggestion: invalidRateSuggestion,
         entryId: entry.id,
         source: 'local',
@@ -161,7 +162,7 @@ export function detectLocalIssues(state: AppState, options: { raw?: boolean } = 
             id: `local-receipt-${entry.id}`,
             severity: 'warning',
             title: t('issues.missingReceiptTitle'),
-            detail: t('issues.missingReceiptDetail', { description: entry.description, date: entry.date }),
+            detail: t('issues.missingReceiptDetail', { description: entry.description, date: formatDateShort(entry.date) }),
             entryId: entry.id,
             source: 'local',
           });
@@ -198,16 +199,19 @@ export function detectLocalIssues(state: AppState, options: { raw?: boolean } = 
       source: 'local',
     });
   }
-  const balances = accountBalances(state.accounts, ledgerState(state).entries);
+  const ledger = ledgerState(state).entries;
+  const balances = accountBalances(state.accounts, ledger);
   for (const account of state.accounts) {
     if (account.archived) continue;
     const balance = balances[account.id] ?? 0;
-    if (account.type === 'credit' && balance < -0.005) {
+    // A card below zero is just a bill not paid yet; only an overdue one is a problem.
+    const overdue = overdueInvoice(account, ledger);
+    if (overdue) {
       issues.push({
         id: `local-credit-${account.id}`,
         severity: 'warning',
         title: t('issues.creditOpenTitle'),
-        detail: t('issues.creditOpenDetail', { account: account.name, amount: money(Math.abs(balance), account.currency) }),
+        detail: t('issues.creditOpenDetail', { account: account.name, amount: money(overdue.amount, account.currency), date: formatDateShort(overdue.dueDate) }),
         suggestion: t('issues.creditOpenSuggestion'),
         source: 'local',
       });
@@ -317,8 +321,13 @@ export function accountMetrics(source: AppState): EvaluationMetrics {
 function outputLanguage(lang: Language): string {
   if (lang === 'en') return 'English';
   if (lang === 'es') return 'Spanish';
+  if (lang === 'de') return 'German';
+  if (lang === 'fr') return 'French';
+  if (lang === 'it') return 'Italian';
   return 'Portuguese';
 }
+
+const CARD_RULE = 'Credit cards normally show an amount owed until the bill is paid: never report that as an issue or risk by itself, only bills listed as overdue.';
 
 function summarizeEntries(state: AppState, limit = 120): string {
   const lang = state.settings.language;
@@ -345,6 +354,9 @@ function accountLines(state: AppState, metrics: EvaluationMetrics): string {
   return metrics.accounts
     .map((account) => {
       const kind = translate(lang, `accountType.${account.type}` as Parameters<typeof translate>[1]);
+      if (account.type === 'credit' && account.balance < 0) {
+        return `- ${account.name} (${kind}, ${account.currency}): ${translate(lang, 'ai.cardOwed', { amount: formatMoneyValue(-account.balance, account.currency) })} · ${account.entryCount} ${translate(lang, 'nav.entries')}`;
+      }
       return `- ${account.name} (${kind}, ${account.currency}): ${formatMoneyValue(account.balance, account.currency)} ≈ ${formatMoneyValue(account.balanceMain, state.settings.mainCurrency)} · ${account.entryCount} ${translate(lang, 'nav.entries')}`;
     })
     .join('\n');
@@ -386,7 +398,7 @@ export function buildConsistencyMessages(state: AppState, localIssues: Issue[]):
   return [
     {
       role: 'system',
-      text: `${t('ai.consistencySystem')}\n${t('ai.consistencySchema')}\nWrite all text in ${outputLanguage(lang)}.`,
+      text: `${t('ai.consistencySystem')}\n${CARD_RULE}\n${t('ai.consistencySchema')}\nWrite all text in ${outputLanguage(lang)}.`,
     },
     { role: 'user', text: user },
   ];
@@ -449,7 +461,7 @@ export function buildAccountReviewMessages(state: AppState, metrics: EvaluationM
   return [
     {
       role: 'system',
-      text: `${t('ai.evaluationSystem')}\n${t('ai.evaluationSchema')}\nWrite all text in ${outputLanguage(lang)}.`,
+      text: `${t('ai.evaluationSystem')}\n${CARD_RULE}\n${t('ai.evaluationSchema')}\nWrite all text in ${outputLanguage(lang)}.`,
     },
     { role: 'user', text: user },
   ];

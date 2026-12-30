@@ -9,6 +9,7 @@ import { amountsAgree, assetOperations, buildOperation, canUseAmountOnly, contra
 import { uid } from '../lib/stats';
 import { AmountFields, amountTexts, amountValues, EMPTY_AMOUNTS } from './AmountFields';
 import { AssetFields } from './AssetFields';
+import { DateInput } from './DateInput';
 import { Icon } from './Icons';
 import { MoneyInput } from './MoneyInput';
 import { AccountPicker, AssetPicker, NEW_ASSET } from './PickerField';
@@ -187,7 +188,7 @@ export function OperationSheet({ target, onClose, notify, onSaved }: { target: O
           <div className="form-row">
             <label className="labeled-input">
               <span>{t('invest.date')}</span>
-              <input type="date" className="text-input" value={date} max={today} onChange={(event) => setDate(event.target.value)} />
+              <DateInput className="text-input" value={date} max={today} onChange={setDate} />
             </label>
             {!isNew && (
               <AccountPicker label={t(kind === 'opening' ? 'invest.account' : 'invest.cashAccount')} accounts={usable} value={accountId} onSelect={setAccountId} />

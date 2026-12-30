@@ -1,7 +1,7 @@
 import type { AppState, InvestmentAsset } from '../types';
-import { currencyInfo } from './currencies';
+import { currencyInfo, numberSeparators } from './currencies';
 import { todayISO } from './date';
-import { getLanguage, translate, type Language, type MessageKey } from './i18n';
+import { getLanguage, localeFor, translate, type Language, type MessageKey } from './i18n';
 import { assetOperations, operationLabelKey, summarizeAsset } from './investments';
 import { csvField, csvNumber } from './stats';
 
@@ -14,10 +14,11 @@ export function investmentsToCsv(state: AppState, lang: Language = getLanguage()
   const accounts = new Map(state.accounts.map((account) => [account.id, account.name]));
   const names = new Map(state.assets.map((asset) => [asset.id, asset.name]));
   const main = state.settings.mainCurrency;
-  const money = (value: number, currency: string) => csvNumber(value, lang, currencyInfo(currency).decimals);
+  const { decimal } = numberSeparators(localeFor(lang), state.settings.decimalSeparator ?? 'auto');
+  const money = (value: number, currency: string) => csvNumber(value, decimal, currencyInfo(currency).decimals);
   /** Quantities and unit values keep up to 8 decimals, without trailing zeros. */
-  const exact = (value: number) => csvNumber(value, lang, 8).replace(/[.,]?0+$/, '');
-  const percent = (value: number | null) => (value === null ? '' : csvNumber(value * 100, lang));
+  const exact = (value: number) => csvNumber(value, decimal, 8).replace(/[.,]?0+$/, '');
+  const percent = (value: number | null) => (value === null ? '' : csvNumber(value * 100, decimal));
 
   const detailsOf = (asset: InvestmentAsset) => {
     const items: Array<[MessageKey, string | undefined]> = [

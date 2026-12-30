@@ -8,6 +8,7 @@ import { parseAmountInput } from '../lib/math';
 import { formatDateShort, todayISO } from '../lib/date';
 import { previewRecurringPause, type PausePreview } from '../lib/entryActions';
 import { useT } from '../lib/i18n';
+import { DateInput } from './DateInput';
 import { Icon } from './Icons';
 import { ChoiceDialog, Sheet } from './Sheet';
 import { MoneyInput } from './MoneyInput';
@@ -172,11 +173,11 @@ export function RecurringSheet({
           <div className="form-row">
             <label className="labeled-input">
               <span>{t('recurring.nextOccurrence')}</span>
-              <input type="date" className="text-input" value={nextDate} onChange={(event) => setNextDate(event.target.value)} />
+              <DateInput className="text-input" value={nextDate} onChange={setNextDate} />
             </label>
             <label className="labeled-input">
               <span>{t('recurring.endsOn')}</span>
-              <input type="date" className="text-input" value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+              <DateInput className="text-input" value={endDate} onChange={setEndDate} />
             </label>
           </div>
           {endDate && (

@@ -4,6 +4,7 @@ import { KIND_FIELDS, suggestedName, type AssetDraft, type AssetField } from '..
 import { ASSET_KINDS, KIND_ICONS } from '../lib/investments';
 import { useT, type MessageKey } from '../lib/i18n';
 import { useStore } from '../store';
+import { DateInput } from './DateInput';
 import { MoneyInput } from './MoneyInput';
 import { AccountPicker, PickerField } from './PickerField';
 import { SuggestInput } from './SuggestInput';
@@ -61,7 +62,7 @@ export function AssetFields({
       return (
         <label key={field} className="labeled-input">
           <span>{t(draft.kind === 'option' ? 'invest.expiration' : 'invest.maturity')}</span>
-          <input type="date" className="text-input" value={draft.maturity} onChange={(event) => onChange({ maturity: event.target.value })} />
+          <DateInput className="text-input" value={draft.maturity} onChange={(iso) => onChange({ maturity: iso })} />
         </label>
       );
     }

@@ -1,4 +1,5 @@
 import { getLanguage, getLocale, localeFor, normalizeLanguage, type Language } from './i18n';
+import type { DecimalSeparator } from '../types';
 
 export interface CurrencyInfo {
   code: string;
@@ -153,15 +154,35 @@ export function areMoneyValuesHidden(): boolean {
   return moneyValuesHidden;
 }
 
-export function numberSeparators(locale: string = getLocale()): { group: string; decimal: string } {
+let decimalSeparator: DecimalSeparator = 'auto';
+
+export function setDecimalSeparator(value: DecimalSeparator | undefined): void {
+  decimalSeparator = value ?? 'auto';
+}
+
+/** Separators in use: the ones of the language, or swapped around when the user chose the other decimal separator. */
+export function numberSeparators(locale: string = getLocale(), chosen: DecimalSeparator = decimalSeparator): { group: string; decimal: string } {
+  let group = ',';
+  let decimal = '.';
   try {
     const parts = new Intl.NumberFormat(locale).formatToParts(12345.6);
-    const group = parts.find((part) => part.type === 'group')?.value ?? ',';
-    const decimal = parts.find((part) => part.type === 'decimal')?.value ?? '.';
-    return { group, decimal };
+    group = parts.find((part) => part.type === 'group')?.value ?? ',';
+    decimal = parts.find((part) => part.type === 'decimal')?.value ?? '.';
   } catch {
-    return { group: ',', decimal: '.' };
+    // Keeps the English separators.
   }
+  if (chosen === 'auto') return { group, decimal };
+  const wanted = chosen === 'point' ? '.' : ',';
+  return { group: group === wanted ? decimal : group, decimal: wanted };
+}
+
+function formatWithSeparators(formatter: Intl.NumberFormat, value: number): string {
+  if (decimalSeparator === 'auto') return formatter.format(value);
+  const separators = numberSeparators();
+  return formatter
+    .formatToParts(value)
+    .map((part) => (part.type === 'group' || part.type === 'decimal' ? separators[part.type] : part.value))
+    .join('');
 }
 
 export function formatMoney(amount: number, code: string, options: { compact?: boolean; raw?: boolean } = {}): string {
@@ -176,11 +197,11 @@ export function formatMoneyValue(amount: number, code: string, options: { compac
   if (code === 'BTC' && btcInSats) {
     const sats = Math.round(amount * SATS_PER_BTC);
     try {
-      const formatted = new Intl.NumberFormat(locale, {
+      const formatted = formatWithSeparators(new Intl.NumberFormat(locale, {
         minimumFractionDigits: 0,
         maximumFractionDigits: 0,
         notation,
-      }).format(sats);
+      }), sats);
       return `${formatted} sats`;
     } catch {
       return `${sats} sats`;
@@ -188,24 +209,24 @@ export function formatMoneyValue(amount: number, code: string, options: { compac
   }
   if (info.crypto) {
     try {
-      const formatted = new Intl.NumberFormat(locale, {
+      const formatted = formatWithSeparators(new Intl.NumberFormat(locale, {
         minimumFractionDigits: options.compact ? 0 : info.decimals,
         maximumFractionDigits: options.compact ? 2 : info.decimals,
         notation,
-      }).format(amount);
+      }), amount);
       return `${info.symbol} ${formatted}`;
     } catch {
       return `${info.symbol} ${amount.toFixed(info.decimals)}`;
     }
   }
   try {
-    return new Intl.NumberFormat(locale, {
+    return formatWithSeparators(new Intl.NumberFormat(locale, {
       style: 'currency',
       currency: code,
       minimumFractionDigits: info.decimals,
       maximumFractionDigits: info.decimals,
       notation,
-    }).format(amount);
+    }), amount);
   } catch {
     return `${info.symbol} ${amount.toFixed(info.decimals)}`;
   }
@@ -213,7 +234,7 @@ export function formatMoneyValue(amount: number, code: string, options: { compac
 
 export function formatNumber(amount: number, decimals = 2, minDecimals = decimals): string {
   try {
-    return new Intl.NumberFormat(getLocale(), { minimumFractionDigits: minDecimals, maximumFractionDigits: decimals }).format(amount);
+    return formatWithSeparators(new Intl.NumberFormat(getLocale(), { minimumFractionDigits: minDecimals, maximumFractionDigits: decimals }), amount);
   } catch {
     return amount.toFixed(decimals);
   }
@@ -223,12 +244,12 @@ export function formatNumber(amount: number, decimals = 2, minDecimals = decimal
 export function formatPercent(value: number, options: { signed?: boolean; decimals?: number } = {}): string {
   const decimals = options.decimals ?? 1;
   const rounded = Number(value.toFixed(decimals + 2)) || 0;
-  return new Intl.NumberFormat(getLocale(), {
+  return formatWithSeparators(new Intl.NumberFormat(getLocale(), {
     style: 'percent',
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
     signDisplay: options.signed ? 'exceptZero' : 'auto',
-  }).format(rounded);
+  }), rounded);
 }
 
 export const DEFAULT_RATES_TO_BRL: Record<string, number> = {

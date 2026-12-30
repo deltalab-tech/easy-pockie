@@ -1,6 +1,6 @@
 import type { Account, AppState, Entry, Settings } from '../types';
-import { getLanguage, type Language } from './i18n';
-import { currencyInfo, roundAmount } from './currencies';
+import { getLanguage, localeFor, type Language } from './i18n';
+import { currencyInfo, numberSeparators, roundAmount } from './currencies';
 import { isRealizedEntry } from './entryStatus';
 
 const CSV_HEADERS: Record<Language, string[]> = {
@@ -67,15 +67,16 @@ export function csvField(value: string): string {
   return needsQuotes ? `"${escaped}"` : escaped;
 }
 
-/** Decimals follow the language, as spreadsheets expect; dates are always ISO (YYYY-MM-DD), which is never ambiguous. */
-export function csvNumber(value: number, lang: Language, decimals = 2): string {
-  return value.toFixed(decimals).replace('.', lang === 'en' ? '.' : ',');
+/** Decimals follow the setting or else the language, as spreadsheets expect; dates are always ISO (YYYY-MM-DD), which is never ambiguous. */
+export function csvNumber(value: number, decimal: string, decimals = 2): string {
+  return value.toFixed(decimals).replace('.', decimal);
 }
 
 export function entriesToCsv(state: AppState, lang: Language = getLanguage()): string {
   const accounts = new Map(state.accounts.map((account) => [account.id, account]));
   const categories = new Map(state.categories.map((category) => [category.id, category]));
   const tags = new Map(state.tags.map((tag) => [tag.id, tag]));
+  const { decimal } = numberSeparators(localeFor(lang), state.settings.decimalSeparator ?? 'auto');
   const lines = [CSV_HEADERS[lang].join(';')];
   const sorted = [...state.entries].sort((a, b) => (a.date === b.date ? a.createdAt - b.createdAt : a.date.localeCompare(b.date)));
   for (const entry of sorted) {
@@ -92,9 +93,9 @@ export function entriesToCsv(state: AppState, lang: Language = getLanguage()): s
         entry.description,
         account,
         toAccount,
-        csvNumber(entry.amount, lang, currencyInfo(entry.currency).decimals),
+        csvNumber(entry.amount, decimal, currencyInfo(entry.currency).decimals),
         entry.currency,
-        csvNumber(mainValue, lang, currencyInfo(state.settings.mainCurrency).decimals),
+        csvNumber(mainValue, decimal, currencyInfo(state.settings.mainCurrency).decimals),
         tagNames,
         entry.location ?? '',
       ]

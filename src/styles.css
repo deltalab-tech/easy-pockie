@@ -5301,3 +5301,48 @@ button.cf-upcoming-row:active {
   font-size: 12px;
   font-weight: 700;
 }
+
+.date-field {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.date-field > input:first-child {
+  padding-right: 34px;
+}
+
+.date-field > svg {
+  position: absolute;
+  top: 50%;
+  right: 11px;
+  transform: translateY(-50%);
+  color: var(--text-soft);
+  pointer-events: none;
+}
+
+.date-field input.date-field-picker {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 38px;
+  height: 100%;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.inline-number .date-field > input:first-child {
+  width: 124px;
+}
+
+.btn svg {
+  flex-shrink: 0;
+}
+
+.setting-field {
+  margin-top: 10px;
+}
+
+.data-actions .btn {
+  white-space: normal;
+}

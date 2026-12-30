@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Entry } from './types';
 import { StoreProvider, useEffectiveTheme, useStore } from './store';
-import { currentMonthKey, todayISO } from './lib/date';
+import { currentMonthKey, formatDateTime, todayISO } from './lib/date';
 import { isDuePendingEntry } from './lib/entryStatus';
 import { getLocale, useT, type MessageKey } from './lib/i18n';
 import { setMoneyValuesHidden } from './lib/currencies';
@@ -203,7 +203,7 @@ function MainApp() {
   };
 
   const formatCompareTime = (timestamp: number | null): string =>
-    timestamp ? new Date(timestamp).toLocaleString(getLocale()) : t('drive.compareUnknownTime');
+    timestamp ? formatDateTime(timestamp) : t('drive.compareUnknownTime');
   const driveCompare = store.drive.compare;
 
   return (

@@ -32,14 +32,11 @@ export function MoneyInput({
   maxDecimals?: number;
   onFocus?: () => void;
 }) {
-  const options = useMemo<AmountInputFormat>(() => {
-    const separators = numberSeparators();
-    return {
-      maxDecimals: maxDecimals ?? currencyInfo(currency).decimals,
-      group: separators.group,
-      decimal: separators.decimal,
-    };
-  }, [currency, maxDecimals]);
+  const { group, decimal } = numberSeparators();
+  const options = useMemo<AmountInputFormat>(
+    () => ({ maxDecimals: maxDecimals ?? currencyInfo(currency).decimals, group, decimal }),
+    [currency, maxDecimals, group, decimal],
+  );
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
   const display = formatAmountExpression(value, options);

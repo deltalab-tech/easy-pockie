@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import type { Account, Category, EntryType, Tag } from '../types';
 import { EMPTY_FILTERS, activeFilterCount, type RecordFilters } from '../lib/filters';
 import { useT, type MessageKey } from '../lib/i18n';
+import { DateInput } from './DateInput';
 import { Icon } from './Icons';
 
 const TYPE_LABELS: Record<EntryType, MessageKey> = {
@@ -119,22 +120,20 @@ export function FilterPanel<T extends EntryType>({
           <div className="form-row">
             <label className="labeled-input">
               <span>{t('cashflow.filterFrom')}</span>
-              <input
-                type="date"
+              <DateInput
                 className="text-input"
                 value={value.fromDate}
                 max={value.toDate || undefined}
-                onChange={(event) => set({ fromDate: event.target.value })}
+                onChange={(iso) => set({ fromDate: iso })}
               />
             </label>
             <label className="labeled-input">
               <span>{t('cashflow.filterTo')}</span>
-              <input
-                type="date"
+              <DateInput
                 className="text-input"
                 value={value.toDate}
                 min={value.fromDate || undefined}
-                onChange={(event) => set({ toDate: event.target.value })}
+                onChange={(iso) => set({ toDate: iso })}
               />
             </label>
           </div>

@@ -29,6 +29,7 @@ import { buildReceiptMessages, parseReceiptDraft } from '../lib/receipt';
 import { guessCategoryId } from '../lib/categorize';
 import { compressReceiptImage } from '../lib/receiptImage';
 import { useT, type MessageKey } from '../lib/i18n';
+import { DateInput } from './DateInput';
 import { Icon } from './Icons';
 import { AlertDialog, ChoiceDialog, ConfirmDialog, ConsentDialog, OptionSheet, Sheet } from './Sheet';
 import { MoneyInput } from './MoneyInput';
@@ -1521,7 +1522,7 @@ export function EntrySheet({ open, onClose, entry, initialType, initialDate, sta
                     </label>
                     <label className="inline-number">
                       {t('entrySheet.until')}
-                      <input type="date" value={repeatEnd} onChange={(event) => setRepeatEnd(event.target.value)} aria-label={t('entrySheet.repeatEndAria')} />
+                      <DateInput value={repeatEnd} onChange={setRepeatEnd} ariaLabel={t('entrySheet.repeatEndAria')} />
                       {repeatEnd && (
                         <button type="button" className="icon-btn small" onClick={() => setRepeatEnd('')} aria-label={t('entrySheet.clearEndAria')}>
                           <Icon name="close" size={14} />

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { AiProvider } from '../types';
 import { useStore } from '../store';
 import { useT } from '../lib/i18n';
-import { areMoneyValuesHidden, formatMoney } from '../lib/currencies';
+import { areMoneyValuesHidden, formatMoney, formatPercent } from '../lib/currencies';
 import { aiConfigProblem, aiConsentMessage, aiErrorText, callAi, testAiConnection } from '../lib/ai';
 import {
   accountMetrics,
@@ -150,7 +150,7 @@ export function AiPanel({ notify }: { notify: (message: string) => void }) {
 
   const canRunConsistency = !configProblem && (entries.length > 0 || accounts.length > 0);
   const canRunEvaluation = !configProblem && metrics.accounts.length > 0;
-  const savingsLabel = metrics.savingsRate === null ? t('ai.notAvailable') : `${metrics.savingsRate.toFixed(1)}%`;
+  const savingsLabel = metrics.savingsRate === null ? t('ai.notAvailable') : formatPercent(metrics.savingsRate / 100);
 
   return (
     <>

@@ -4,7 +4,7 @@ import { convertCurrency, rateOrOne } from './exchange';
 import { roundAmount } from './currencies';
 import { translate } from './i18n';
 import { isNotDoneEntry, isPendingEntry } from './entryStatus';
-import { uid } from './stats';
+import { accountBalance, uid } from './stats';
 
 export function closingDateInMonth(monthKey: string, closingDay: number): string {
   const [year, month] = monthKey.split('-').map(Number);
@@ -43,6 +43,21 @@ export function invoiceTotalForClosing(account: Account, entries: Entry[], closi
     else if (entry.type === 'income') total -= entry.amount;
   }
   return roundAmount(total, account.currency);
+}
+
+/** What is still owed of the bills whose due date has passed; null when nothing is, or when the card has no billing days. */
+export function overdueInvoice(account: Account, entries: Entry[], today: string = todayISO()): { amount: number; dueDate: string } | null {
+  const { statementClosingDay: closingDay, paymentDueDay: dueDay } = account;
+  if (account.type !== 'credit' || !closingDay || !dueDay) return null;
+  let closing = latestClosingDate(closingDay, today);
+  while (dueDateForClosing(closing, dueDay) >= today) closing = previousClosingDate(closingDay, closing);
+  const done = entries.filter((entry) => !isNotDoneEntry(entry));
+  const billed = done.filter((entry) => entry.accountId === account.id && entry.type === 'expense' && entry.date <= closing);
+  const other = done.filter((entry) => entry.accountId !== account.id || entry.type === 'income' || (entry.type === 'transfer' && entry.date <= closing));
+  // An opening balance alone says nothing about when it is due.
+  const purchases = billed.reduce((sum, entry) => sum + entry.amount, 0);
+  const amount = roundAmount(Math.min(purchases, -accountBalance(account, [...billed, ...other])), account.currency);
+  return amount > 0.005 ? { amount, dueDate: dueDateForClosing(closing, dueDay) } : null;
 }
 
 export function invoiceKeyFor(accountId: string, closingDate: string): string {

@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { Entry, ImportRecord, StatementKind } from '../types';
 import { useStore } from '../store';
 import { getLocale, useT } from '../lib/i18n';
-import { CURRENCIES, formatMoney } from '../lib/currencies';
+import { CURRENCIES, formatMoney, formatNumber } from '../lib/currencies';
 import { formatDateShort } from '../lib/date';
 import { guessCategoryId } from '../lib/categorize';
 import {
@@ -126,7 +126,7 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
 
   const parseOptions = (dateOrder?: DateOrder) => ({
     dateOrder,
-    defaultDateOrder: getLocale() === 'en-US' ? ('mdy' as const) : ('dmy' as const),
+    defaultDateOrder: formatDateShort('2026-01-31').startsWith('01') ? ('mdy' as const) : ('dmy' as const),
   });
 
   const handleInvert = (inverted: boolean) => {
@@ -283,7 +283,7 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
     return t('import.conversionNote', {
       from: preview.currency,
       to: account.currency,
-      rate: (from / to).toLocaleString(undefined, { maximumFractionDigits: 6 }),
+      rate: formatNumber(from / to, 6, 0),
     });
   })();
 
