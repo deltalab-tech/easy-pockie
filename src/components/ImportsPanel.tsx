@@ -3,7 +3,7 @@ import type { Entry, ImportRecord, StatementKind } from '../types';
 import { useStore } from '../store';
 import { getLocale, useT } from '../lib/i18n';
 import { CURRENCIES, formatMoney, formatNumber } from '../lib/currencies';
-import { formatDateShort } from '../lib/date';
+import { formatDateShort, getDateFormat } from '../lib/date';
 import { guessCategoryId } from '../lib/categorize';
 import {
   assignImportRefs,
@@ -126,7 +126,7 @@ export function ImportsPanel({ notify }: { notify: (message: string) => void }) 
 
   const parseOptions = (dateOrder?: DateOrder) => ({
     dateOrder,
-    defaultDateOrder: formatDateShort('2026-01-31').startsWith('01') ? ('mdy' as const) : ('dmy' as const),
+    defaultDateOrder: getDateFormat() === 'mdy' ? ('mdy' as const) : ('dmy' as const),
   });
 
   const handleInvert = (inverted: boolean) => {

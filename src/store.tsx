@@ -20,7 +20,7 @@ import { uid } from './lib/stats';
 import { buildRatesFromUsdQuotes, fetchYahooQuotes, mergeRates } from './lib/rates';
 import { serializeBackup, normalizeCardAccountsForBackup, restoreBackupSecrets } from './lib/backup';
 import { clearLockAttempts, lockSettingsOf, normalizeAutoLockDelay, passkeySettingsOf } from './lib/appLock';
-import { detectBrowserLanguage, detectSupportedBrowserLanguage, getLanguage, getLocale, loadLanguage, normalizeLanguage, setLanguage, tr, translate, type Language } from './lib/i18n';
+import { detectBrowserLanguage, detectSupportedBrowserLanguage, getLanguage, loadLanguage, normalizeLanguage, setLanguage, tr, translate, type Language } from './lib/i18n';
 import { sanitizeState, stateLastModifiedAt } from './lib/state';
 import { withMainCurrency } from './lib/mainCurrency';
 import { assetOperations, operationsFit, withClosings } from './lib/investments';
@@ -142,7 +142,7 @@ export interface StoreValue {
   setEntryStatus: (id: string, status: EntryStatus) => Promise<boolean>;
   deleteEntryScope: (id: string, scope: DeleteScope) => Promise<boolean>;
   saveAccount: (account: Account) => void;
-  moveAccount: (id: string, direction: -1 | 1) => void;
+  moveAccount: (id: string, index: number) => void;
   deleteAccount: (id: string) => ActionResult;
   saveCategory: (category: Category) => void;
   deleteCategory: (id: string) => ActionResult;
@@ -1372,11 +1372,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return applyDueCardInvoices({ ...prev, accounts }, todayISO()).state;
         });
       },
-      moveAccount: (id, direction) => {
+      moveAccount: (id, target) => {
         setState((prev) => {
           const index = prev.accounts.findIndex((account) => account.id === id);
-          const target = index + direction;
-          if (index < 0 || target < 0 || target >= prev.accounts.length) return prev;
+          if (index < 0 || target === index || target < 0 || target >= prev.accounts.length) return prev;
           const accounts = [...prev.accounts];
           const [moved] = accounts.splice(index, 1);
           accounts.splice(target, 0, moved);

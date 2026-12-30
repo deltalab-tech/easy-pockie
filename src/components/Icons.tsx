@@ -28,6 +28,7 @@ export type IconName =
   | 'monitor'
   | 'arrowUp'
   | 'arrowDown'
+  | 'grip'
   | 'swap'
   | 'info'
   | 'warning'
@@ -72,6 +73,7 @@ const PATHS: Record<IconName, string> = {
   sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
   moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z',
   monitor: 'M3.5 5h17v11h-17zM9 20h6M12 16v4',
+  grip: 'M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01',
   arrowUp: 'M12 19V5M6 11l6-6 6 6',
   arrowDown: 'M12 5v14M6 13l6 6 6-6',
   swap: 'M7 7h13M16 3.5 19.5 7 16 10.5M17 17H4M8 13.5 4.5 17 8 20.5',

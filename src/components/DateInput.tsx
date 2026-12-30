@@ -3,7 +3,7 @@ import { dateFormatPattern, formatDateShort, getDateFormat, maskDate, parseDateI
 import { Icon } from './Icons';
 
 /**
- * The browser's own date field always follows the system, so with a chosen format the date is typed in a text
+ * The browser's own date field always follows the system, so the date is typed in a text
  * field and the browser's calendar opens from the icon.
  */
 export function DateInput({
@@ -27,10 +27,6 @@ export function DateInput({
   const pickerRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => setText(shown), [shown]);
-
-  if (format === 'auto') {
-    return <input type="date" className={className} value={value} min={min} max={max} aria-label={ariaLabel} onChange={(event) => onChange(event.target.value)} />;
-  }
 
   const allowed = (iso: string) => (!min || iso >= min) && (!max || iso <= max);
 

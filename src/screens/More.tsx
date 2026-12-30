@@ -7,10 +7,11 @@ import { CRYPTO_CURRENCIES, CURRENCIES, FIAT_CURRENCIES, currencyInfo, currencyN
 import { accountBalances, totalBalanceMain } from '../lib/stats';
 import { profileInitials } from '../lib/profiles';
 import { parseAmountInput } from '../lib/math';
-import { dateFormatPattern, formatDateTime } from '../lib/date';
+import { dateFormatPattern, formatDateTime, getDateFormat } from '../lib/date';
 import { getLocale, useT } from '../lib/i18n';
 import { LanguageSelect } from '../components/LanguageSelect';
 import { BackupPanel } from '../components/BackupPanel';
+import { SortableList } from '../components/SortableList';
 import { SectionTabs } from '../components/SectionTabs';
 import { Icon } from '../components/Icons';
 import { ConfirmDialog } from '../components/Sheet';
@@ -162,12 +163,17 @@ export function More({ notify }: { notify: (message: string) => void }) {
             </button>
           </div>
 
-          <div className="account-list">
-            {accounts.map((account, index) => {
+          <SortableList
+            items={accounts}
+            className="account-list"
+            itemClassName={(account) => `card account-card ${account.archived ? 'archived' : ''}`}
+            handleLabel={(account) => t('more.dragAccount', { name: account.name })}
+            onMove={store.moveAccount}
+          >
+            {(account) => {
               const balance = balances[account.id] ?? 0;
               const converted = account.currency !== settings.mainCurrency ? balance * (settings.rates[account.currency] ?? 1) : null;
               return (
-                <div key={account.id} className={`card account-card ${account.archived ? 'archived' : ''}`}>
                   <button
                     type="button"
                     className="account-card-open"
@@ -191,32 +197,9 @@ export function More({ notify }: { notify: (message: string) => void }) {
                       {converted !== null && <small>≈ {formatMoney(converted, settings.mainCurrency)}</small>}
                     </span>
                   </button>
-                  <span className="account-order-actions">
-                    <button
-                      type="button"
-                      className="icon-btn small"
-                      disabled={index === 0}
-                      onClick={() => store.moveAccount(account.id, -1)}
-                      aria-label={t('more.moveAccountUp')}
-                      title={t('more.moveAccountUp')}
-                    >
-                      <Icon name="arrowUp" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn small"
-                      disabled={index === accounts.length - 1}
-                      onClick={() => store.moveAccount(account.id, 1)}
-                      aria-label={t('more.moveAccountDown')}
-                      title={t('more.moveAccountDown')}
-                    >
-                      <Icon name="arrowDown" size={14} />
-                    </button>
-                  </span>
-                </div>
               );
-            })}
-          </div>
+            }}
+          </SortableList>
           <p className="hint-line">
             <Icon name="info" size={14} /> {t('more.accountHint')}
           </p>
@@ -427,10 +410,10 @@ export function More({ notify }: { notify: (message: string) => void }) {
               <span>{t('more.decimalSeparator')}</span>
               <select
                 className="text-input"
-                value={settings.decimalSeparator}
+                value={numberSeparators().decimal === '.' ? 'point' : 'comma'}
                 onChange={(event) => store.updateSettings({ decimalSeparator: event.target.value as DecimalSeparator })}
               >
-                {(['auto', 'point', 'comma'] as const).map((option) => {
+                {(['comma', 'point'] as const).map((option) => {
                   const { group, decimal } = numberSeparators(getLocale(), option);
                   return (
                     <option key={option} value={option}>
@@ -443,8 +426,7 @@ export function More({ notify }: { notify: (message: string) => void }) {
             </label>
             <label className="labeled-input setting-field">
               <span>{t('more.dateFormat')}</span>
-              <select className="text-input" value={settings.dateFormat} onChange={(event) => store.updateSettings({ dateFormat: event.target.value as DateFormat })}>
-                <option value="auto">{t('more.decimal.auto')}</option>
+              <select className="text-input" value={getDateFormat()} onChange={(event) => store.updateSettings({ dateFormat: event.target.value as DateFormat })}>
                 {(['dmy', 'mdy', 'ymd'] as const).map((option) => (
                   <option key={option} value={option}>
                     {dateFormatPattern(option)}
@@ -607,8 +589,7 @@ export function More({ notify }: { notify: (message: string) => void }) {
               <a className="repo-link" href="./privacy.html" target="_blank" rel="noreferrer">
                 {t('more.privacyPolicy')}
               </a>
-            </p>
-            <p>
+              {' | '}
               <a className="repo-link" href="./terms.html" target="_blank" rel="noreferrer">
                 {t('more.termsOfUse')}
               </a>

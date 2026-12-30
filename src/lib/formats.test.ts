@@ -53,7 +53,10 @@ describe('decimal separator', () => {
 
 describe('date format', () => {
   it('formats dates in the chosen order', () => {
-    expect(formatDateShort('2026-12-30')).toBe('12/30/2026');
+    expect(formatDateShort('2026-12-30')).toBe('12-30-2026');
+    setLanguage('pt');
+    expect(formatDateShort('2026-12-30')).toBe('30-12-2026');
+    setLanguage('en');
     setDateFormat('dmy');
     expect(formatDateShort('2026-12-30')).toBe('30-12-2026');
     expect(formatDayLabel('2026-12-28', '2026-12-30')).toBe('Mon, 28-12-2026');

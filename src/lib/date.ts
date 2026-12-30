@@ -73,30 +73,19 @@ export function formatDayLabel(iso: string, today: string = todayISO()): string 
   if (iso === today) return tr('date.today');
   const yesterday = addDays(today, -1);
   if (iso === yesterday) return tr('date.yesterday');
-  const date = parseISO(iso);
-  if (dateFormat !== 'auto') return `${new Intl.DateTimeFormat(getLocale(), { weekday: 'short' }).format(date).replace('.', '')}, ${formatDateShort(iso)}`;
-  if (date.getFullYear() === parseISO(today).getFullYear()) {
-    try {
-      return new Intl.DateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', month: 'short' }).format(date).replace(/\./g, '');
-    } catch {
-      return iso;
-    }
-  }
-  try {
-    return new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short', year: 'numeric' }).format(date).replace(/\./g, '');
-  } catch {
-    return iso;
-  }
+  return `${new Intl.DateTimeFormat(getLocale(), { weekday: 'short' }).format(parseISO(iso)).replace('.', '')}, ${formatDateShort(iso)}`;
 }
 
-let dateFormat: DateFormat = 'auto';
+let chosenFormat: DateFormat = 'auto';
 
 export function setDateFormat(value: DateFormat | undefined): void {
-  dateFormat = value ?? 'auto';
+  chosenFormat = value ?? 'auto';
 }
 
-export function getDateFormat(): DateFormat {
-  return dateFormat;
+/** The chosen format or, until there is one, the usual order of the language. */
+export function getDateFormat(): Exclude<DateFormat, 'auto'> {
+  if (chosenFormat !== 'auto') return chosenFormat;
+  return getLocale() === 'en-US' ? 'mdy' : 'dmy';
 }
 
 export function dateFormatPattern(format: Exclude<DateFormat, 'auto'>): string {
@@ -130,17 +119,14 @@ export function parseDateInput(text: string, format: Exclude<DateFormat, 'auto'>
 
 export function formatDateTime(timestamp: number): string {
   const date = new Date(timestamp);
-  if (dateFormat === 'auto') return date.toLocaleString(getLocale());
   return `${formatDateShort(toISO(date))} ${date.toLocaleTimeString(getLocale())}`;
 }
 
 export function formatDateShort(iso: string): string {
   const [year, month, day] = iso.split('-');
-  if (dateFormat === 'ymd') return iso;
-  if (dateFormat === 'mdy') return `${month}-${day}-${year}`;
-  if (dateFormat === 'dmy') return `${day}-${month}-${year}`;
-  if (getLocale() === 'en-US') return `${month}/${day}/${year}`;
-  return `${day}/${month}/${year}`;
+  const format = getDateFormat();
+  if (format === 'ymd') return iso;
+  return format === 'mdy' ? `${month}-${day}-${year}` : `${day}-${month}-${year}`;
 }
 
 export function daysBetween(fromISO: string, toISOStr: string): number {
