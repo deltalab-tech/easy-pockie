@@ -3,7 +3,7 @@ import { buildBackupSnapshot, restoreBackupSecrets } from './backup';
 import { DEFAULT_SETTINGS, createInitialState } from '../data/defaults';
 import type { AppState, Settings } from '../types';
 import { LANGUAGES, translate } from './i18n';
-import { sanitizeSettings } from './state';
+import { sanitizeSettings, sanitizeState } from './state';
 
 function makeSettings(overrides: Partial<Settings> = {}): Settings {
   return {
@@ -33,8 +33,7 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     appLockEnabled: false,
     appLockPinHash: '',
     appLockPinSalt: '',
-    appLockBiometric: false,
-    appLockCredentialId: '',
+    appLockPasskey: false,
     appLockAutoLockMs: 60000,
     hideValuesByDefault: true,
     driveReconnectNoticeDismissed: false,
@@ -132,16 +131,15 @@ describe('AI keys in backups', () => {
         appLockEnabled: true,
         appLockPinHash: 'sha256:abc',
         appLockPinSalt: 'salt',
-        appLockBiometric: true,
-        appLockCredentialId: 'credential',
+        appLockPasskey: true,
+        appLockPasskeyIds: ['credential'],
       }),
     });
     const snapshot = buildBackupSnapshot(locked);
     expect(snapshot.settings.appLockEnabled).toBe(false);
     expect(snapshot.settings.appLockPinHash).toBe('');
     expect(snapshot.settings.appLockPinSalt).toBe('');
-    expect(snapshot.settings.appLockBiometric).toBe(false);
-    expect(snapshot.settings.appLockCredentialId).toBe('');
+    expect(snapshot.settings.appLockPasskeyIds).toEqual(['credential']);
     expect(locked.settings.appLockEnabled).toBe(true);
 
     const incoming = makeState({
@@ -149,16 +147,33 @@ describe('AI keys in backups', () => {
         appLockEnabled: false,
         appLockPinHash: '',
         appLockPinSalt: '',
-        appLockBiometric: false,
-        appLockCredentialId: '',
+        appLockPasskey: false,
       }),
     });
     const restored = restoreBackupSecrets(incoming, locked);
     expect(restored.settings.appLockEnabled).toBe(true);
     expect(restored.settings.appLockPinHash).toBe('sha256:abc');
     expect(restored.settings.appLockPinSalt).toBe('salt');
-    expect(restored.settings.appLockBiometric).toBe(true);
-    expect(restored.settings.appLockCredentialId).toBe('credential');
+    expect(restored.settings.appLockPasskey).toBe(true);
+    expect(restored.settings.appLockPasskeyIds).toEqual(['credential']);
+  });
+
+  it('syncs the passkey option without the lock', () => {
+    const on = makeState({ settings: makeSettings({ appLockPasskey: true, appLockPasskeyIds: ['phone'] }) });
+    const fresh = restoreBackupSecrets(sanitizeState(buildBackupSnapshot(on))!, makeState());
+    expect(fresh.settings).toMatchObject({ appLockEnabled: false, appLockPasskey: true, appLockPasskeyIds: ['phone'] });
+
+    const laptop = makeState({ settings: makeSettings({ appLockPasskey: true, appLockPasskeyIds: ['laptop'] }) });
+    expect(restoreBackupSecrets(on, laptop).settings.appLockPasskeyIds).toEqual(['phone', 'laptop']);
+
+    const off = makeState({ settings: makeSettings({ appLockPasskey: false, appLockPasskeyIds: [] }) });
+    expect(restoreBackupSecrets(sanitizeState(buildBackupSnapshot(off))!, laptop).settings.appLockPasskey).toBe(false);
+  });
+
+  it('keeps a credential saved by an older version', () => {
+    const old = { ...makeSettings(), appLockBiometric: true, appLockCredentialId: 'abc' };
+    expect(sanitizeSettings(old)).toMatchObject({ appLockPasskey: true, appLockPasskeyIds: ['abc'] });
+    expect(sanitizeSettings({ ...makeSettings(), appLockBiometric: false, appLockCredentialId: '' }).appLockPasskeyIds).toBeUndefined();
   });
 
   it('does not carry a lock from a backup onto a device without a lock', () => {
@@ -168,8 +183,7 @@ describe('AI keys in backups', () => {
         appLockEnabled: false,
         appLockPinHash: '',
         appLockPinSalt: '',
-        appLockBiometric: false,
-        appLockCredentialId: '',
+        appLockPasskey: false,
       }),
     });
     const restored = restoreBackupSecrets(incoming, current);

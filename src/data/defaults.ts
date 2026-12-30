@@ -1,6 +1,7 @@
 import { AI_CONSENT_VERSION } from '../lib/ai';
-import type { Account, AccountType, AppState, Budget, Category, Entry, Recurring, Settings, Tag } from '../types';
-import { defaultRatesFor } from '../lib/currencies';
+import type { Account, AccountType, AppState, Budget, Category, Entry, InvestmentAsset, InvestmentOperation, Recurring, Settings, Tag } from '../types';
+import { defaultRatesFor, roundAmount } from '../lib/currencies';
+import { buildOperation, monthEnd, withClosings } from '../lib/investments';
 import { addDays, addMonthsToKey, currentMonthKey, daysInMonth, todayISO } from '../lib/date';
 import { getLanguage, LANGUAGES, translate, type Language, type MessageKey } from '../lib/i18n';
 import { AUTO_LOCK_DELAY_MS } from '../lib/appLock';
@@ -61,6 +62,11 @@ const DEFAULT_NAMES: Record<string, Record<Language, string>> = {
   't-gift': { pt: 'Presente', en: 'Gift', es: 'Regalo', de: 'Geschenk', fr: 'Cadeau', it: 'Regalo' },
   'acc-cash': { pt: 'Carteira', en: 'Wallet', es: 'Cartera', de: 'Geldbörse', fr: 'Portefeuille', it: 'Portafoglio' },
   'acc-bank': { pt: 'Conta corrente', en: 'Checking account', es: 'Cuenta corriente', de: 'Girokonto', fr: 'Compte courant', it: 'Conto corrente' },
+  'acc-invest': { pt: 'Corretora', en: 'Brokerage account', es: 'Cuenta de inversión', de: 'Depot', fr: 'Compte-titres', it: 'Conto titoli' },
+  'sample-asset-etf': { pt: 'ETF Mundo (exemplo)', en: 'World ETF (sample)', es: 'ETF Mundo (ejemplo)', de: 'Welt-ETF (Beispiel)', fr: 'ETF Monde (exemple)', it: 'ETF Mondo (esempio)' },
+  'sample-asset-stock': { pt: 'Empresa Exemplo S.A.', en: 'Sample Company Inc.', es: 'Empresa Ejemplo S.A.', de: 'Beispiel AG', fr: 'Société Exemple SA', it: 'Società Esempio S.p.A.' },
+  'sample-asset-deposit': { pt: 'Depósito a prazo (exemplo)', en: 'Term deposit (sample)', es: 'Depósito a plazo (ejemplo)', de: 'Festgeld (Beispiel)', fr: 'Compte à terme (exemple)', it: 'Conto deposito (esempio)' },
+  'sample-asset-reit': { pt: 'Fundo imobiliário (exemplo)', en: 'Property fund (sample)', es: 'Fondo inmobiliario (ejemplo)', de: 'Immobilienfonds (Beispiel)', fr: 'Fonds immobilier (exemple)', it: 'Fondo immobiliare (esempio)' },
   'acc-card': { pt: 'Cartão de crédito', en: 'Credit card', es: 'Tarjeta de crédito', de: 'Kreditkarte', fr: 'Carte de crédit', it: 'Carta di credito' },
 };
 
@@ -189,8 +195,7 @@ export function DEFAULT_SETTINGS(mainCurrency = 'USD', lang: Language = getLangu
     appLockEnabled: false,
     appLockPinHash: '',
     appLockPinSalt: '',
-    appLockBiometric: false,
-    appLockCredentialId: '',
+    appLockPasskey: false,
     appLockAutoLockMs: AUTO_LOCK_DELAY_MS,
     hideValuesByDefault: true,
     driveReconnectNoticeDismissed: false,
@@ -230,7 +235,7 @@ function dateInMonth(monthKey: string, day: number, maxDay?: number): string {
   return `${monthKey}-${String(safeDay).padStart(2, '0')}`;
 }
 
-export function createSampleData(mainCurrency: string, lang: Language = getLanguage()): Pick<AppState, 'accounts' | 'entries' | 'budgets' | 'recurring'> {
+export function createSampleData(mainCurrency: string, lang: Language = getLanguage()): Pick<AppState, 'accounts' | 'entries' | 'budgets' | 'recurring' | 'assets' | 'operations'> {
   const now = Date.now();
   const today = todayISO();
   const m0 = currentMonthKey();
@@ -242,6 +247,7 @@ export function createSampleData(mainCurrency: string, lang: Language = getLangu
     { id: 'acc-cash', name: defaultName('acc-cash', lang), type: 'cash', currency: mainCurrency, initialBalance: 150, color: '#1E9E6A', icon: '💵' },
     { id: 'acc-bank', name: defaultName('acc-bank', lang), type: 'checking', currency: mainCurrency, initialBalance: 2500, color: '#2F6FED', icon: '🏦' },
     { id: 'acc-card', name: defaultName('acc-card', lang), type: 'credit', currency: mainCurrency, initialBalance: 0, color: '#2452B8', icon: '💳' },
+    { id: 'acc-invest', name: defaultName('acc-invest', lang), type: 'investment', currency: mainCurrency, initialBalance: 12000, color: '#7B4BD6', icon: '📊' },
   ];
 
   let counter = 0;
@@ -370,7 +376,52 @@ export function createSampleData(mainCurrency: string, lang: Language = getLangu
     },
   ];
 
-  return { accounts, entries, budgets, recurring };
+  return { accounts, entries, budgets, recurring, ...createSampleInvestments(mainCurrency, lang, now) };
+}
+
+/** A few months of history, so that every view of the Investments menu has something to show. */
+function createSampleInvestments(currency: string, lang: Language, now: number): Pick<AppState, 'assets' | 'operations'> {
+  const today = todayISO();
+  const month = (back: number) => addMonthsToKey(currentMonthKey(), -back);
+  const assets: InvestmentAsset[] = [];
+  const operations: InvestmentOperation[] = [];
+  const asset = (id: string, kind: InvestmentAsset['kind'], prices: number[], extra: Partial<InvestmentAsset> = {}): InvestmentAsset => {
+    const next: InvestmentAsset = {
+      id,
+      kind,
+      name: defaultName(id, lang),
+      currency,
+      accountId: 'acc-invest',
+      autoPrice: false,
+      // The last price is the one of the current month.
+      prices: prices.map((price, index) => ({ date: monthEnd(month(prices.length - 1 - index), today), price, manual: true })),
+      createdAt: now,
+      updatedAt: now,
+      ...extra,
+    };
+    assets.push(next);
+    return next;
+  };
+  const operate = (target: InvestmentAsset, kind: InvestmentOperation['kind'], date: string, quantity: number, unitPrice: number, fees = 0) => {
+    const income = kind === 'proceeds';
+    const id = `sample-op-${operations.length + 1}`;
+    const trade = { quantity: income ? 0 : quantity, unitPrice: income ? 0 : unitPrice, total: roundAmount(quantity * unitPrice, currency) };
+    operations.push(buildOperation({ id, asset: target, kind, accountId: 'acc-invest', cashCurrency: currency, date, trade, fees, rates: {}, extra: { proceedsKind: target.kind === 'reit' ? 'rent' : 'dividend' }, now: now - 1000 + operations.length }));
+  };
+
+  const etf = asset('sample-asset-etf', 'etf', [100, 103, 101, 106, 110, 112]);
+  operate(etf, 'buy', dateInMonth(month(5), 6), 30, 100, 4);
+  operate(etf, 'buy', dateInMonth(month(2), 6), 10, 105, 2);
+  const deposit = asset('sample-asset-deposit', 'deposit', [1, 1.007, 1.014, 1.021, 1.028, 1.035], { interestRate: 8.5, maturity: dateInMonth(month(-12), 15) });
+  operate(deposit, 'buy', dateInMonth(month(5), 15), 3000, 1);
+  const reit = asset('sample-asset-reit', 'reit', [96, 97, 95, 98]);
+  operate(reit, 'buy', dateInMonth(month(3), 10), 15, 95, 2);
+  operate(reit, 'proceeds', dateInMonth(month(2), 14), 15, 0.8);
+  operate(reit, 'proceeds', dateInMonth(month(1), 14), 15, 0.85);
+  const stock = asset('sample-asset-stock', 'stock', [40, 43, 47, 46]);
+  operate(stock, 'buy', dateInMonth(month(4), 8), 25, 40, 3);
+  operate(stock, 'redeem', dateInMonth(month(1), 20), 25, 46.5, 3);
+  return { assets: withClosings(assets, operations), operations };
 }
 
 export function sampleState(mainCurrency: string, lang: Language = getLanguage()): AppState {
@@ -436,8 +487,15 @@ export function localizeState(state: AppState, lang: Language): AppState {
     return { ...rec, description };
   });
 
+  const assets = state.assets.map((asset) => {
+    const name = localizeName(asset.id, asset.name);
+    if (name === asset.name) return asset;
+    changed = true;
+    return { ...asset, name };
+  });
+
   if (!changed) return state;
-  return { ...state, accounts, categories, tags, entries, recurring };
+  return { ...state, accounts, categories, tags, entries, recurring, assets };
 }
 
 export function nextOccurrenceAfter(day: number, frequency: 'daily' | 'weekly' | 'monthly' | 'yearly' = 'monthly'): string {

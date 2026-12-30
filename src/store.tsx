@@ -19,7 +19,7 @@ import { todayISO } from './lib/date';
 import { uid } from './lib/stats';
 import { buildRatesFromUsdQuotes, fetchYahooQuotes, mergeRates } from './lib/rates';
 import { serializeBackup, normalizeCardAccountsForBackup, restoreBackupSecrets } from './lib/backup';
-import { clearLockAttempts, lockSettingsOf, normalizeAutoLockDelay } from './lib/appLock';
+import { clearLockAttempts, lockSettingsOf, normalizeAutoLockDelay, passkeySettingsOf } from './lib/appLock';
 import { detectBrowserLanguage, detectSupportedBrowserLanguage, getLanguage, getLocale, loadLanguage, normalizeLanguage, setLanguage, tr, translate, type Language } from './lib/i18n';
 import { sanitizeState, stateLastModifiedAt } from './lib/state';
 import { withMainCurrency } from './lib/mainCurrency';
@@ -95,8 +95,8 @@ export interface UserSummary {
   appLockEnabled: boolean;
   appLockPinHash: string;
   appLockPinSalt: string;
-  appLockBiometric: boolean;
-  appLockCredentialId: string;
+  appLockPasskey: boolean;
+  appLockPasskeyIds: string[];
 }
 
 export interface StoreValue {
@@ -174,7 +174,8 @@ export interface StoreValue {
   /** Shown while an encrypted backup waits for its password. */
   backupPrompt: { wrong: boolean } | null;
   answerBackupPrompt: (password: string | null) => void;
-  resetAll: (sample: boolean) => void;
+  /** Starts over with empty default accounts, keeping the settings. */
+  clearData: () => void;
 }
 
 const PRICE_REFRESH_MS = 60 * 60 * 1000;
@@ -208,8 +209,8 @@ function stateSignature(state: AppState | null): string {
       appLockEnabled: false,
       appLockPinHash: '',
       appLockPinSalt: '',
-      appLockBiometric: false,
-      appLockCredentialId: '',
+      appLockPasskey: settings.appLockPasskey,
+      appLockPasskeyIds: settings.appLockPasskeyIds,
       appLockAutoLockMs: 0,
       driveReconnectNoticeDismissed: false,
       driveSyncPaused: false,
@@ -245,6 +246,8 @@ function contentSignature(state: AppState): string {
       aiOwnModel: settings.aiOwnModel,
       backupIncludeAiKeys: settings.backupIncludeAiKeys,
       backupKey: settings.backupKey?.salt ?? '',
+      appLockPasskey: settings.appLockPasskey,
+      appLockPasskeyIds: settings.appLockPasskeyIds,
       sampleDataActive: settings.sampleDataActive,
     },
   });
@@ -995,8 +998,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       appLockEnabled: profile.state.settings.appLockEnabled,
       appLockPinHash: profile.state.settings.appLockPinHash,
       appLockPinSalt: profile.state.settings.appLockPinSalt,
-      appLockBiometric: profile.state.settings.appLockBiometric,
-      appLockCredentialId: profile.state.settings.appLockCredentialId,
+      appLockPasskey: profile.state.settings.appLockPasskey,
+      appLockPasskeyIds: profile.state.settings.appLockPasskeyIds ?? [],
     }));
 
     return {
@@ -1356,6 +1359,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               driveAutoSync: existingProfile.state.settings.driveAutoSync,
               driveReconnectNoticeDismissed: existingProfile.state.settings.driveReconnectNoticeDismissed,
               ...lockSettingsOf(existingProfile.state.settings),
+              ...passkeySettingsOf(existingProfile.state.settings),
             },
           };
           setProfiles((prev) => prev.map((profile) => (profile.id === existingProfile.id ? { ...profile, state: nextState } : profile)));
@@ -1652,17 +1656,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return { ok: false, error: tr('store.invalidJson') };
         }
       },
-      resetAll: (sample) => {
+      clearData: () => {
         setState((prev) => {
           const currency = prev.settings.mainCurrency;
           const lang = prev.settings.language;
           const fresh = createInitialState(currency, lang);
-          fresh.settings = { ...prev.settings, onboarded: true, sampleDataActive: sample, dataUpdatedAt: Date.now() };
-          if (sample) {
-            const seeded = sampleState(currency, lang);
-            seeded.settings = fresh.settings;
-            return seeded;
-          }
+          fresh.settings = { ...prev.settings, onboarded: true, sampleDataActive: false, dataUpdatedAt: Date.now() };
           fresh.accounts = defaultAccounts(currency, lang);
           return fresh;
         });

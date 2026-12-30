@@ -267,7 +267,7 @@ export function Dashboard({
         danger
         onConfirm={() => {
           setConfirmClearSample(false);
-          store.resetAll(false);
+          store.clearData();
           notify(t('notify.sampleCleared'));
         }}
         onCancel={() => setConfirmClearSample(false)}

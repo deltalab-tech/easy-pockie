@@ -35,13 +35,17 @@ export function parseMonthlyQuotes(payload: ChartPayload, today = todayISO()): M
   return closes.size > 0 ? { currency: MINOR_UNITS[quoted] ?? quoted, closes } : null;
 }
 
-function monthlyUrls(symbol: string, from: string): string[] {
-  const start = Math.floor(Date.parse(`${from.slice(0, 7)}-01T00:00:00Z`) / 1000) - 5 * 86400;
-  const query = `period1=${start}&period2=${Math.floor(Date.now() / 1000)}&interval=1mo`;
+/** Browsers cannot read Yahoo directly in most cases, so relay services are tried first. */
+export function yahooUrls(path: string): string[] {
   return ['query1', 'query2'].flatMap((host) => {
-    const target = `https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?${query}`;
+    const target = `https://${host}.finance.yahoo.com${path}`;
     return [`https://proxy.cors.dev/?url=${encodeURIComponent(target)}`, `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`, target];
   });
+}
+
+function monthlyUrls(symbol: string, from: string): string[] {
+  const start = Math.floor(Date.parse(`${from.slice(0, 7)}-01T00:00:00Z`) / 1000) - 5 * 86400;
+  return yahooUrls(`/v8/finance/chart/${encodeURIComponent(symbol)}?period1=${start}&period2=${Math.floor(Date.now() / 1000)}&interval=1mo`);
 }
 
 /** Only the symbol and the period are sent, never quantities or amounts. */

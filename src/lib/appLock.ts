@@ -10,17 +10,16 @@ export function normalizeAutoLockDelay(value: unknown): number {
   return typeof value === 'number' && (AUTO_LOCK_DELAY_OPTIONS as readonly number[]).includes(value) ? value : AUTO_LOCK_DELAY_MS;
 }
 
+/** Stay on this device. The passkey option is not here: it goes with the backup (see `passkeySettingsOf`). */
 export type LockSettings = Pick<
   Settings,
-  'appLockEnabled' | 'appLockPinHash' | 'appLockPinSalt' | 'appLockBiometric' | 'appLockCredentialId' | 'appLockAutoLockMs'
+  'appLockEnabled' | 'appLockPinHash' | 'appLockPinSalt' | 'appLockAutoLockMs'
 >;
 
 export const LOCK_SETTINGS_RESET: LockSettings = {
   appLockEnabled: false,
   appLockPinHash: '',
   appLockPinSalt: '',
-  appLockBiometric: false,
-  appLockCredentialId: '',
   appLockAutoLockMs: AUTO_LOCK_DELAY_MS,
 };
 
@@ -29,8 +28,6 @@ export function lockSettingsOf(settings: Settings): LockSettings {
     appLockEnabled: settings.appLockEnabled,
     appLockPinHash: settings.appLockPinHash,
     appLockPinSalt: settings.appLockPinSalt,
-    appLockBiometric: settings.appLockBiometric,
-    appLockCredentialId: settings.appLockCredentialId,
     appLockAutoLockMs: normalizeAutoLockDelay(settings.appLockAutoLockMs),
   };
 }
@@ -136,23 +133,37 @@ export function webAuthnAvailable(): boolean {
   return typeof window.PublicKeyCredential !== 'undefined';
 }
 
-export async function biometricPlatformAvailable(): Promise<boolean> {
-  if (!webAuthnAvailable()) return false;
-  try {
-    if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function') {
-      return await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-    }
-    return true;
-  } catch {
-    return false;
-  }
+export type PasskeySettings = Pick<Settings, 'appLockPasskey' | 'appLockPasskeyIds'>;
+
+const MAX_PASSKEYS = 20;
+
+/** Ids are public: without the passkey itself, kept by the device or password manager, they open nothing. */
+export function normalizePasskeyIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const ids = value.filter((id): id is string => typeof id === 'string' && /^[\w-]{1,1400}$/.test(id));
+  return Array.from(new Set(ids)).slice(-MAX_PASSKEYS);
 }
 
-export type BiometricRegisterResult =
-  | { ok: true; credentialId: string }
-  | { ok: false; error: 'unsupported' | 'cancelled' | 'failed' };
+export function passkeySettingsOf(settings: Settings): PasskeySettings {
+  return { appLockPasskey: settings.appLockPasskey, appLockPasskeyIds: settings.appLockPasskeyIds };
+}
 
-export async function registerBiometricCredential(userName: string): Promise<BiometricRegisterResult> {
+/**
+ * The option follows the backup. Backups made before the option was synced have no list, and then this
+ * device keeps its own choice. While it stays on, a passkey created here is never lost.
+ */
+export function mergePasskeySettings(incoming: Settings, current: Settings): PasskeySettings {
+  if (!incoming.appLockPasskeyIds) return passkeySettingsOf(current);
+  if (!incoming.appLockPasskey || !current.appLockPasskey) return passkeySettingsOf(incoming);
+  return { appLockPasskey: true, appLockPasskeyIds: normalizePasskeyIds([...incoming.appLockPasskeyIds, ...(current.appLockPasskeyIds ?? [])]) };
+}
+
+export type PasskeyRegisterResult =
+  | { ok: true; credentialId: string }
+  | { ok: false; error: 'unsupported' | 'cancelled' | 'failed' | 'exists' };
+
+/** Creates a passkey wherever the person chooses: this device, a password manager, a phone or a security key. */
+export async function registerPasskey(userName: string, existing: string[] = []): Promise<PasskeyRegisterResult> {
   if (!webAuthnAvailable()) return { ok: false, error: 'unsupported' };
   try {
     const credential = await navigator.credentials.create({
@@ -168,10 +179,11 @@ export async function registerBiometricCredential(userName: string): Promise<Bio
           { type: 'public-key', alg: -7 },
           { type: 'public-key', alg: -257 },
         ],
+        excludeCredentials: existing.map((id) => ({ id: decodeBase64Url(id), type: 'public-key' })),
         authenticatorSelection: {
-          authenticatorAttachment: 'platform',
           userVerification: 'required',
-          residentKey: 'preferred',
+          residentKey: 'required',
+          requireResidentKey: true,
         },
         timeout: 60_000,
         attestation: 'none',
@@ -180,29 +192,21 @@ export async function registerBiometricCredential(userName: string): Promise<Bio
     if (!credential || credential.type !== 'public-key') return { ok: false, error: 'failed' };
     return { ok: true, credentialId: encodeBase64Url((credential as PublicKeyCredential).rawId) };
   } catch (error) {
-    if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'AbortError')) {
-      return { ok: false, error: 'cancelled' };
-    }
-    if (error instanceof DOMException && (error.name === 'NotSupportedError' || error.name === 'InvalidStateError')) {
-      return { ok: false, error: 'unsupported' };
-    }
+    const name = error instanceof DOMException ? error.name : '';
+    if (name === 'NotAllowedError' || name === 'AbortError') return { ok: false, error: 'cancelled' };
+    if (name === 'InvalidStateError') return { ok: false, error: 'exists' };
+    if (name === 'NotSupportedError' || name === 'ConstraintError') return { ok: false, error: 'unsupported' };
     return { ok: false, error: 'failed' };
   }
 }
 
-export async function verifyBiometricCredential(credentialId: string): Promise<boolean> {
-  if (!webAuthnAvailable() || !credentialId) return false;
+export async function verifyPasskey(credentialIds: string[]): Promise<boolean> {
+  if (!webAuthnAvailable() || credentialIds.length === 0) return false;
   try {
     const assertion = await navigator.credentials.get({
       publicKey: {
         challenge: randomBytes(32),
-        allowCredentials: [
-          {
-            id: decodeBase64Url(credentialId),
-            type: 'public-key',
-            transports: ['internal'],
-          },
-        ],
+        allowCredentials: credentialIds.map((id) => ({ id: decodeBase64Url(id), type: 'public-key' })),
         userVerification: 'required',
         timeout: 60_000,
       },

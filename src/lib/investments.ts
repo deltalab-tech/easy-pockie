@@ -183,6 +183,11 @@ export function summarizeAsset(asset: InvestmentAsset, operations: InvestmentOpe
   };
 }
 
+/** Still held on or after its maturity: only the user knows how it was settled. */
+export function isMatured(asset: InvestmentAsset, quantity: number, today = todayISO()): boolean {
+  return quantity > 0 && asset.maturity !== undefined && asset.maturity <= today;
+}
+
 /** Result stored with the asset once nothing is held anymore. */
 export function closingOf(asset: InvestmentAsset, operations: InvestmentOperation[]): InvestmentClosing | undefined {
   const redemptions = operations.filter((operation) => operation.kind === 'redeem');

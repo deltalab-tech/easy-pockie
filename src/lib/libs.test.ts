@@ -40,8 +40,7 @@ function makeSettings(overrides: Partial<Settings> = {}): Settings {
     appLockEnabled: false,
     appLockPinHash: '',
     appLockPinSalt: '',
-    appLockBiometric: false,
-    appLockCredentialId: '',
+    appLockPasskey: false,
     appLockAutoLockMs: 60000,
     hideValuesByDefault: true,
     driveReconnectNoticeDismissed: false,
@@ -463,6 +462,9 @@ describe('sample data', () => {
     expect(sample.accounts.length).toBeGreaterThanOrEqual(3);
     expect(sample.entries.length).toBeGreaterThan(20);
     expect(sample.budgets.length).toBeGreaterThanOrEqual(3);
+    expect(sample.assets.filter((asset) => asset.closing)).toHaveLength(1);
+    expect(sample.operations.every((operation) => operation.date <= todayISO() && sample.assets.some((asset) => asset.id === operation.assetId))).toBe(true);
+    expect(new Set(sample.operations.map((operation) => operation.kind))).toEqual(new Set(['buy', 'proceeds', 'redeem']));
     expect(sample.recurring.every((rec) => rec.nextDate >= `${todayISO().slice(0, 7)}-01`)).toBe(true);
     const budgets = budgetStatuses(sample.budgets, sample.entries, todayISO().slice(0, 7));
     expect(budgets.length).toBeGreaterThan(0);

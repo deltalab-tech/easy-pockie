@@ -8,9 +8,10 @@ import { useT } from '../lib/i18n';
 import { amountsAgree, assetOperations, buildOperation, canUseAmountOnly, contractSizeOf, OPERATION_KINDS, operationLabelKey, priceAt, quantityAt, resolveTrade } from '../lib/investments';
 import { uid } from '../lib/stats';
 import { AmountFields, amountTexts, amountValues, EMPTY_AMOUNTS } from './AmountFields';
-import { AccountOptions, AssetFields } from './AssetFields';
+import { AssetFields } from './AssetFields';
 import { Icon } from './Icons';
 import { MoneyInput } from './MoneyInput';
+import { AccountPicker, AssetPicker, NEW_ASSET } from './PickerField';
 import { ConfirmDialog, Sheet } from './Sheet';
 import { useDatedRates } from './useDatedRates';
 
@@ -18,10 +19,11 @@ export interface OperationTarget {
   asset?: InvestmentAsset;
   kind?: OperationKind;
   operation?: InvestmentOperation;
+  /** Redeems everything on the maturity date; an option that expired worthless is redeemed at zero. */
+  settle?: 'value' | 'worthless';
 }
 
 const PROCEEDS: ProceedsKind[] = ['dividend', 'interest', 'rent', 'other'];
-const NEW_ASSET = '';
 
 /** Records or edits an operation; with no asset chosen, the asset is created together with it. */
 export function OperationSheet({ target, onClose, notify, onSaved }: { target: OperationTarget | null; onClose: () => void; notify: (message: string) => void; onSaved?: (assetId: string) => void }) {
@@ -60,8 +62,13 @@ export function OperationSheet({ target, onClose, notify, onSaved }: { target: O
     setDraft(asset ? assetToDraft(asset) : emptyDraft(fallback?.id ?? '', fallback?.currency ?? settings.mainCurrency));
     setKind(operation?.kind ?? target.kind ?? 'buy');
     setAccountId(operation?.accountId ?? asset?.accountId ?? fallback?.id ?? '');
-    setDate(operation?.date ?? todayISO());
-    setAmounts(operation ? (operation.kind === 'proceeds' ? { ...EMPTY_AMOUNTS, total: numberText(operation.total) } : amountTexts(operation.quantity, operation.unitPrice, operation.total)) : EMPTY_AMOUNTS);
+    const settleDate = target.settle && asset?.maturity && asset.maturity < today ? asset.maturity : today;
+    setDate(operation?.date ?? settleDate);
+    if (operation) setAmounts(operation.kind === 'proceeds' ? { ...EMPTY_AMOUNTS, total: numberText(operation.total) } : amountTexts(operation.quantity, operation.unitPrice, operation.total));
+    else if (target.settle && asset) {
+      const quantity = quantityAt(assetOperations(operations, asset.id), settleDate);
+      setAmounts(target.settle === 'worthless' ? amountTexts(quantity, 0, 0) : { ...EMPTY_AMOUNTS, quantity: numberText(quantity) });
+    } else setAmounts(EMPTY_AMOUNTS);
     setFeesText(operation?.fees ? numberText(operation.fees) : '');
     setCash(
       operation && asset && operation.cashCurrency !== asset.currency
@@ -149,19 +156,10 @@ export function OperationSheet({ target, onClose, notify, onSaved }: { target: O
       <Sheet open={open} onClose={onClose} title={t(editing ? 'invest.editOperation' : 'invest.newOperation')}>
         <div className="form-stack">
           {!editing && (
-            <label className="labeled-input">
-              <span>{t('invest.asset')}</span>
-              <select className="text-input" value={assetId} onChange={(event) => chooseAsset(event.target.value)}>
-                <option value={NEW_ASSET}>＋ {t('invest.newAsset')}</option>
-                {assets.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {item.currency}
-                    {item.closing ? ` (${t('invest.closed')})` : ''}
-                  </option>
-                ))}
-              </select>
+            <div className="form-stack tight">
+              <AssetPicker assets={assets} value={assetId} onSelect={chooseAsset} />
               <small className="field-hint">{t('invest.assetHint')}</small>
-            </label>
+            </div>
           )}
           {editing && <strong>{asset.name}</strong>}
 
@@ -170,7 +168,6 @@ export function OperationSheet({ target, onClose, notify, onSaved }: { target: O
               draft={draft}
               onChange={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
               accounts={usable}
-              currencies={[account?.currency ?? settings.mainCurrency, settings.mainCurrency, ...settings.enabledCurrencies]}
               currencyLocked={false}
             />
           )}
@@ -193,12 +190,7 @@ export function OperationSheet({ target, onClose, notify, onSaved }: { target: O
               <input type="date" className="text-input" value={date} max={today} onChange={(event) => setDate(event.target.value)} />
             </label>
             {!isNew && (
-              <label className="labeled-input">
-                <span>{t(kind === 'opening' ? 'invest.account' : 'invest.cashAccount')}</span>
-                <select className="text-input" value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-                  <AccountOptions accounts={usable} />
-                </select>
-              </label>
+              <AccountPicker label={t(kind === 'opening' ? 'invest.account' : 'invest.cashAccount')} accounts={usable} value={accountId} onSelect={setAccountId} />
             )}
             {isProceeds && (
               <label className="labeled-input">

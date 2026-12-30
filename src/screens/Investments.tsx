@@ -10,8 +10,8 @@ import { ValuesVisibilityButton } from '../components/ValuesVisibility';
 import { formatMoney, formatPercent } from '../lib/currencies';
 import { currentMonthKey, formatDateShort, monthLabel, monthShortLabel } from '../lib/date';
 import { useT } from '../lib/i18n';
-import { KIND_ICONS, portfolioMonths, portfolioRows, weightsBy, type PortfolioMonth, type PortfolioRow } from '../lib/investments';
-import type { AssetKind } from '../types';
+import { isMatured, KIND_ICONS, portfolioMonths, portfolioRows, weightsBy, type PortfolioMonth, type PortfolioRow } from '../lib/investments';
+import type { Account, AssetKind } from '../types';
 
 type Section = 'portfolio' | 'monthly' | 'charts';
 type WeightMode = 'asset' | 'kind' | 'account';
@@ -46,7 +46,8 @@ export function Investments({ openAssetId, onOpenAsset, notify }: { openAssetId:
   const closedRows = rows.filter((row) => row.summary.quantity === 0 && row.asset.closing);
   const listed = showClosed ? closedRows : openRows;
   const current = months[months.length - 1];
-  const stale = openRows.filter((row) => row.stale);
+  const matured = openRows.filter((row) => isMatured(row.asset, row.summary.quantity));
+  const stale = openRows.filter((row) => row.stale && !matured.includes(row));
 
   return (
     <div className="screen investments-screen">
@@ -92,6 +93,12 @@ export function Investments({ openAssetId, onOpenAsset, notify }: { openAssetId:
             </p>
           )}
 
+          {matured.length > 0 && (
+            <p className="hint-banner warning" role="status">
+              <Icon name="calendar" size={16} /> <span>{t('invest.maturedNotice', { names: matured.map((row) => row.asset.name).join(', ') })}</span>
+            </p>
+          )}
+
           {section === 'portfolio' && (
             <>
               <section className="hero-card subtle">
@@ -128,7 +135,7 @@ export function Investments({ openAssetId, onOpenAsset, notify }: { openAssetId:
                 ) : (
                   <div className="entry-list">
                     {listed.map((row) => (
-                      <AssetRow key={row.asset.id} row={row} main={main} onOpen={() => onOpenAsset(row.asset.id)} />
+                      <AssetRow key={row.asset.id} row={row} main={main} account={state.accounts.find((account) => account.id === row.asset.accountId)} onOpen={() => onOpenAsset(row.asset.id)} />
                     ))}
                   </div>
                 )}
@@ -214,7 +221,7 @@ function MonthSummary({ item, money, title }: { item: PortfolioMonth; money: (va
   );
 }
 
-function AssetRow({ row, main, onOpen }: { row: PortfolioRow; main: string; onOpen: () => void }) {
+function AssetRow({ row, main, account, onOpen }: { row: PortfolioRow; main: string; account?: Account; onOpen: () => void }) {
   const t = useT();
   const { asset, summary } = row;
   const closed = summary.quantity === 0 && asset.closing;
@@ -225,7 +232,10 @@ function AssetRow({ row, main, onOpen }: { row: PortfolioRow; main: string; onOp
         {KIND_ICONS[asset.kind]}
       </span>
       <span className="entry-row-main">
-        <strong className="entry-row-title">{asset.name}</strong>
+        <strong className="entry-row-title">
+          {asset.name}
+          {asset.symbol && asset.symbol !== asset.name && <span className="ticker">{asset.symbol}</span>}
+        </strong>
         <small className="entry-row-meta">
           {t(`invest.kind.${asset.kind}`)}
           {closed && asset.closing
@@ -234,6 +244,16 @@ function AssetRow({ row, main, onOpen }: { row: PortfolioRow; main: string; onOp
               ? ` · ${t('invest.weightOf', { percent: formatPercent(row.weight) })}`
               : ''}
         </small>
+        {account && (
+          <small className="entry-row-meta">
+            {account.icon} {account.name}
+          </small>
+        )}
+        {isMatured(asset, summary.quantity) && asset.maturity && (
+          <span className="entry-row-badges">
+            <small className="entry-row-badge warning">{t(asset.kind === 'option' ? 'invest.expiredOn' : 'invest.maturedOn', { date: formatDateShort(asset.maturity) })}</small>
+          </span>
+        )}
       </span>
       <span className="entry-row-amount">
         <strong className={closed ? tone(result?.netProfit ?? 0) : ''}>{formatMoney(closed ? result?.netProfit ?? 0 : summary.value, asset.currency)}</strong>

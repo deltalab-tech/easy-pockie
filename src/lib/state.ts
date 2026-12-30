@@ -6,7 +6,7 @@ import { normalizeEntryStatus } from './entryStatus';
 import { ASSET_KINDS, OPERATION_KINDS, withClosings } from './investments';
 import { normalizeLanguage } from './i18n';
 import { AI_CONSENT_VERSION } from './ai';
-import { normalizeAutoLockDelay } from './appLock';
+import { normalizeAutoLockDelay, normalizePasskeyIds } from './appLock';
 
 const GEMINI_OPENAI_COMPAT_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 
@@ -44,7 +44,11 @@ export function sanitizeSettings(raw: unknown): Settings {
   const lockPinHash = typeof raw.appLockPinHash === 'string' ? raw.appLockPinHash.slice(0, 200) : '';
   const lockPinSalt = typeof raw.appLockPinSalt === 'string' ? raw.appLockPinSalt.slice(0, 100) : '';
   const appLockEnabled = raw.appLockEnabled === true && lockPinHash.length > 0 && lockPinSalt.length > 0;
-  const appLockCredentialId = typeof raw.appLockCredentialId === 'string' ? raw.appLockCredentialId.slice(0, 500) : '';
+  // Up to version 1.2 there was a single credential, known only to the device.
+  const oldPasskey = raw.appLockBiometric === true && typeof raw.appLockCredentialId === 'string' && raw.appLockCredentialId !== '';
+  const passkeyIds = Array.isArray(raw.appLockPasskeyIds)
+    ? normalizePasskeyIds(raw.appLockPasskeyIds)
+    : oldPasskey ? normalizePasskeyIds([raw.appLockCredentialId]) : undefined;
   const consentIsCurrent = raw.aiConsentVersion === AI_CONSENT_VERSION;
   const driveRemoteModifiedAt = positiveFinite(raw.driveRemoteModifiedAt) ?? null;
   const dataUpdatedAt =
@@ -80,8 +84,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     appLockEnabled,
     appLockPinHash: appLockEnabled ? lockPinHash : '',
     appLockPinSalt: appLockEnabled ? lockPinSalt : '',
-    appLockBiometric: appLockEnabled && raw.appLockBiometric === true && appLockCredentialId.length > 0,
-    appLockCredentialId: appLockEnabled ? appLockCredentialId : '',
+    appLockPasskey: (raw.appLockPasskey === true || oldPasskey) && (passkeyIds?.length ?? 0) > 0,
+    ...(passkeyIds ? { appLockPasskeyIds: passkeyIds } : {}),
     appLockAutoLockMs: normalizeAutoLockDelay(raw.appLockAutoLockMs),
     hideValuesByDefault: raw.hideValuesByDefault !== false,
     driveReconnectNoticeDismissed: raw.driveReconnectNoticeDismissed === true,

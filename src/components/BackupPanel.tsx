@@ -2,10 +2,11 @@ import { useRef, useState } from 'react';
 import { useStore } from '../store';
 import { backupFileName, serializeBackup } from '../lib/backup';
 import { todayISO } from '../lib/date';
-import { downloadText } from '../lib/download';
+import { downloadBlob, downloadText } from '../lib/download';
 import { getLocale, useT } from '../lib/i18n';
 import { investmentsToCsv } from '../lib/investmentsCsv';
 import { entriesToCsv } from '../lib/stats';
+import { createZip } from '../lib/zip';
 import { BackupPasswordSettings } from './BackupPassword';
 import { Icon } from './Icons';
 import { ConfirmDialog } from './Sheet';
@@ -16,7 +17,6 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
   const { state } = store;
   const { settings } = state;
   const [pendingImport, setPendingImport] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState<'sample' | null>(null);
   const [confirmPullDrive, setConfirmPullDrive] = useState(false);
   const [confirmDeleteDrive, setConfirmDeleteDrive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -30,14 +30,12 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
     }
   };
 
-  const handleExportCsv = () => {
-    downloadText(`easy-pockie-entries-${todayISO()}.csv`, entriesToCsv(state), 'text/csv;charset=utf-8');
-    notify(t('notify.csvExported'));
-  };
-
-  const handleExportInvestments = () => {
-    downloadText(`easy-pockie-investments-${todayISO()}.csv`, investmentsToCsv(state), 'text/csv;charset=utf-8');
-    notify(t('notify.csvExported'));
+  const handleExportSheets = () => {
+    const day = todayISO();
+    const files = [{ name: `easy-pockie-entries-${day}.csv`, text: entriesToCsv(state) }];
+    if (state.assets.length > 0) files.push({ name: `easy-pockie-investments-${day}.csv`, text: investmentsToCsv(state) });
+    downloadBlob(`easy-pockie-spreadsheets-${day}.zip`, createZip(files));
+    notify(t('notify.sheetsExported'));
   };
 
   const handleImportFile = (file: File) => {
@@ -94,14 +92,8 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
           <button type="button" className="btn btn-ghost" onClick={() => fileInputRef.current?.click()}>
             <Icon name="upload" size={18} /> {t('more.importJson')}
           </button>
-          <button type="button" className="btn btn-ghost" onClick={handleExportCsv}>
-            <Icon name="download" size={18} /> {t('more.exportCsv')}
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={handleExportInvestments} disabled={state.assets.length === 0}>
-            <Icon name="download" size={18} /> {t('more.exportInvestmentsCsv')}
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset('sample')}>
-            <Icon name="sparkles" size={18} /> {t('more.loadSample')}
+          <button type="button" className="btn btn-ghost" onClick={handleExportSheets}>
+            <Icon name="download" size={18} /> {t('more.exportSheets')}
           </button>
           <input
             ref={fileInputRef}
@@ -129,6 +121,9 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
         <BackupPasswordSettings notify={notify} />
         <p className="hint-line">
           <Icon name="info" size={14} /> {t('more.dataHint')}
+        </p>
+        <p className="hint-line">
+          <Icon name="info" size={14} /> {t('more.sheetsHint')}
         </p>
       </section>
 
@@ -240,21 +235,6 @@ export function BackupPanel({ notify }: { notify: (message: string) => void }) {
           else if (result.error) notify(result.error);
         }}
         onCancel={() => setPendingImport(null)}
-      />
-
-      <ConfirmDialog
-        open={confirmReset !== null}
-        title={t('more.resetSampleTitle')}
-        message={t('more.resetSampleMessage')}
-        confirmLabel={t('more.resetSampleConfirm')}
-        onConfirm={() => {
-          if (confirmReset) {
-            store.resetAll(true);
-            notify(t('notify.sampleLoaded'));
-          }
-          setConfirmReset(null);
-        }}
-        onCancel={() => setConfirmReset(null)}
       />
 
       <ConfirmDialog

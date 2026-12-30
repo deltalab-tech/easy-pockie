@@ -1,6 +1,6 @@
 import type { AppState, Settings } from '../types';
 import { defaultRatesFor } from './currencies';
-import { LOCK_SETTINGS_RESET, lockSettingsOf } from './appLock';
+import { LOCK_SETTINGS_RESET, lockSettingsOf, mergePasskeySettings } from './appLock';
 import { canEncryptBackups, encryptBackup } from './backupCrypto';
 import { tr } from './i18n';
 
@@ -94,6 +94,7 @@ export function restoreBackupSecrets(incoming: AppState, current: AppState | nul
       driveSyncPaused: current.settings.driveSyncPaused,
       hideValuesByDefault: current.settings.hideValuesByDefault,
       ...lockSettingsOf(current.settings),
+      ...mergePasskeySettings(incoming.settings, current.settings),
     },
   };
 }

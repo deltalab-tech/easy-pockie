@@ -12,6 +12,7 @@ import {
 } from '../lib/appLock';
 import { BACKUP_PASSWORD_MIN_LENGTH, canEncryptBackups, verifyBackupPassword } from '../lib/backupCrypto';
 import { useT } from '../lib/i18n';
+import { Icon } from './Icons';
 
 /** Asks for the password of an encrypted backup being imported or downloaded. */
 export function BackupUnlockPrompt() {
@@ -215,6 +216,7 @@ export function BackupPasswordSettings({ notify }: { notify: (message: string) =
   const store = useStore();
   const t = useT();
   const active = Boolean(store.state.settings.backupKey);
+  const locked = store.state.settings.appLockEnabled;
   const supported = canEncryptBackups();
   const [action, setAction] = useState<PasswordAction | null>(null);
 
@@ -222,8 +224,13 @@ export function BackupPasswordSettings({ notify }: { notify: (message: string) =
     <div className="subsection">
       <span className="subsection-title">{t('backup.password')}</span>
       <p className="hint-line">{supported ? t(active ? 'backup.passwordOn' : 'backup.passwordOff') : t('backup.passwordUnsupported')}</p>
+      {supported && !locked && (
+        <p className="hint-line hint-warning">
+          <Icon name="lock" size={14} /> {t('backup.passwordNeedsLock')}
+        </p>
+      )}
       <div className="data-actions">
-        <button type="button" className="btn btn-ghost" disabled={!supported} onClick={() => setAction(active ? 'change' : 'set')}>
+        <button type="button" className="btn btn-ghost" disabled={!supported || !locked} onClick={() => setAction(active ? 'change' : 'set')}>
           {t(active ? 'backup.passwordChange' : 'backup.passwordSet')}
         </button>
         {active && (

@@ -1,18 +1,19 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useStore } from '../store';
 import { useT } from '../lib/i18n';
 import {
   AUTO_LOCK_DELAY_OPTIONS,
   PIN_MAX_LENGTH,
   PIN_MIN_LENGTH,
-  biometricPlatformAvailable,
   generateLockSalt,
   hashPin,
   isValidPin,
   normalizeAutoLockDelay,
+  normalizePasskeyIds,
   normalizePin,
-  registerBiometricCredential,
+  registerPasskey,
   verifyPin,
+  webAuthnAvailable,
 } from '../lib/appLock';
 import { Icon } from './Icons';
 
@@ -28,21 +29,8 @@ export function AppLockCard({ notify }: { notify: (message: string) => void }) {
   const [confirmPin, setConfirmPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [biometricAvailable, setBiometricAvailable] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    biometricPlatformAvailable()
-      .then((available) => {
-        if (active) setBiometricAvailable(available);
-      })
-      .catch(() => {
-        if (active) setBiometricAvailable(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const passkeysSupported = webAuthnAvailable();
+  const passkeyIds = settings.appLockPasskeyIds ?? [];
 
   const resetForm = (nextMode: Mode = 'idle') => {
     setMode(nextMode);
@@ -82,8 +70,6 @@ export function AppLockCard({ notify }: { notify: (message: string) => void }) {
       appLockEnabled: true,
       appLockPinHash: hash,
       appLockPinSalt: salt,
-      appLockBiometric: false,
-      appLockCredentialId: '',
     });
     store.unlockApp();
     setBusy(false);
@@ -134,8 +120,6 @@ export function AppLockCard({ notify }: { notify: (message: string) => void }) {
       appLockEnabled: false,
       appLockPinHash: '',
       appLockPinSalt: '',
-      appLockBiometric: false,
-      appLockCredentialId: '',
     });
     store.unlockApp();
     setBusy(false);
@@ -143,29 +127,35 @@ export function AppLockCard({ notify }: { notify: (message: string) => void }) {
     notify(t('lock.disabled'));
   };
 
-  const handleBiometricToggle = async (enabled: boolean) => {
+  const addPasskey = async () => {
     if (busy) return;
     setError(null);
-    if (!enabled) {
-      store.updateSettings({ appLockBiometric: false, appLockCredentialId: '' });
-      notify(t('lock.biometricOff'));
-      return;
-    }
     setBusy(true);
-    const result = await registerBiometricCredential(settings.userName);
+    const result = await registerPasskey(settings.userName, passkeyIds);
     setBusy(false);
     if (!result.ok) {
       setError(
-        result.error === 'cancelled'
-          ? t('lock.biometricCancelled')
-          : result.error === 'unsupported'
-            ? t('lock.biometricUnsupportedError')
-            : t('lock.biometricRegisterFailed'),
+        t(
+          result.error === 'cancelled'
+            ? 'lock.passkeyCancelled'
+            : result.error === 'exists'
+              ? 'lock.passkeyExists'
+              : result.error === 'unsupported'
+                ? 'lock.passkeyUnsupported'
+                : 'lock.passkeyRegisterFailed',
+        ),
       );
       return;
     }
-    store.updateSettings({ appLockBiometric: true, appLockCredentialId: result.credentialId });
-    notify(t('lock.biometricOn'));
+    store.updateSettings({ appLockPasskey: true, appLockPasskeyIds: normalizePasskeyIds([...passkeyIds, result.credentialId]) });
+    notify(t(passkeyIds.length > 0 ? 'lock.passkeyAdded' : 'lock.passkeyOn'));
+  };
+
+  const handlePasskeyToggle = (enabled: boolean) => {
+    if (enabled) return void addPasskey();
+    setError(null);
+    store.updateSettings({ appLockPasskey: false, appLockPasskeyIds: [] });
+    notify(t('lock.passkeyOff'));
   };
 
   const pinInput = (
@@ -278,23 +268,27 @@ export function AppLockCard({ notify }: { notify: (message: string) => void }) {
               </select>
               <small className="field-hint">{t('lock.autoLockHint')}</small>
             </label>
-            {biometricAvailable === true && (
-              <label className="toggle-row">
-                <span>
-                  <strong>{t('lock.biometric')}</strong>
-                  <small>{t('lock.biometricHint')}</small>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={settings.appLockBiometric}
-                  disabled={busy}
-                  onChange={(event) => void handleBiometricToggle(event.target.checked)}
-                />
-              </label>
-            )}
-            {biometricAvailable === false && (
+            {passkeysSupported ? (
+              <>
+                <label className="toggle-row">
+                  <span>
+                    <strong>{t('lock.passkey')}</strong>
+                    <small>{t('lock.passkeyHint')}</small>
+                  </span>
+                  <input type="checkbox" checked={settings.appLockPasskey} disabled={busy} onChange={(event) => handlePasskeyToggle(event.target.checked)} />
+                </label>
+                {settings.appLockPasskey && (
+                  <div className="passkey-more">
+                    <small className="field-hint">{t('lock.passkeySyncHint')}</small>
+                    <button type="button" className="link-btn align-left" disabled={busy} onClick={() => void addPasskey()}>
+                      <Icon name="plus" size={14} /> {t('lock.passkeyAdd')}
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
               <p className="hint-line">
-                <Icon name="info" size={14} /> {t('lock.biometricUnavailable')}
+                <Icon name="info" size={14} /> {t('lock.passkeyUnavailable')}
               </p>
             )}
             {errorBanner}

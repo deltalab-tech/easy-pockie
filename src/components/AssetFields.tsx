@@ -3,7 +3,11 @@ import { CURRENCIES, currencyInfo, currencyName } from '../lib/currencies';
 import { KIND_FIELDS, suggestedName, type AssetDraft, type AssetField } from '../lib/assetDraft';
 import { ASSET_KINDS, KIND_ICONS } from '../lib/investments';
 import { useT, type MessageKey } from '../lib/i18n';
+import { useStore } from '../store';
 import { MoneyInput } from './MoneyInput';
+import { AccountPicker } from './PickerField';
+import { SuggestInput } from './SuggestInput';
+import { SymbolField } from './SymbolField';
 
 const EXCHANGES = ['NYSE', 'NASDAQ', 'B3', 'XETRA', 'Frankfurt', 'Euronext Paris', 'Euronext Amsterdam', 'BME', 'Borsa Italiana', 'LSE', 'SIX', 'TSX', 'JPX', 'HKEX', 'ASX', 'CBOE', 'CME', 'Eurex', 'Binance', 'Coinbase', 'Kraken'];
 const STRATEGIES = ['Covered call', 'Cash-secured put', 'Protective put', 'Collar', 'Vertical spread', 'Calendar spread', 'Diagonal spread', 'Straddle', 'Strangle', 'Butterfly', 'Iron condor'];
@@ -29,54 +33,29 @@ const NUMBER_LABELS: Partial<Record<AssetField, MessageKey>> = {
 
 const LISTS: Partial<Record<AssetField, string[]>> = { exchange: EXCHANGES, strategy: STRATEGIES, index: INDEXES };
 
-export function AccountOptions({ accounts }: { accounts: Account[] }) {
-  return (
-    <>
-      {accounts.map((account) => (
-        <option key={account.id} value={account.id}>
-          {account.icon} {account.name} · {account.currency}
-        </option>
-      ))}
-    </>
-  );
-}
-
 /** Fields of an asset; only those of the chosen kind are shown. */
 export function AssetFields({
   draft,
   onChange,
   accounts,
-  currencies,
   currencyLocked,
 }: {
   draft: AssetDraft;
   onChange: (patch: Partial<AssetDraft>) => void;
   accounts: Account[];
-  /** Codes listed before the others. */
-  currencies: string[];
   currencyLocked: boolean;
 }) {
   const t = useT();
   const fields = KIND_FIELDS[draft.kind];
   const account = accounts.find((item) => item.id === draft.accountId);
-  const first = currencies.filter((code, index) => currencies.indexOf(code) === index);
-  const others = CURRENCIES.map((item) => item.code).filter((code) => !first.includes(code));
+  const { settings, accounts: allAccounts } = useStore().state;
+  // Those of the accounts and those turned on in the settings; the current one always shows.
+  const wanted = new Set([draft.currency, settings.mainCurrency, ...settings.enabledCurrencies, ...allAccounts.filter((item) => !item.archived).map((item) => item.currency)]);
+  const currencies = CURRENCIES.filter((item) => wanted.has(item.code)).map((item) => item.code);
 
   const renderField = (field: AssetField) => {
     if (field === 'symbol') {
-      return (
-        <label key={field} className="labeled-input wide">
-          <span>{t('invest.symbol')}</span>
-          <input
-            className="text-input"
-            value={draft.symbol}
-            onChange={(event) => onChange({ symbol: event.target.value })}
-            placeholder={draft.kind === 'crypto' ? 'BTC-USD' : draft.kind === 'commodity' ? 'GC=F' : 'AAPL, PETR4.SA, SAP.DE'}
-            autoCapitalize="characters"
-            spellCheck={false}
-          />
-        </label>
-      );
+      return <SymbolField key={field} draft={draft} onChange={onChange} currencyLocked={currencyLocked} supported={(code) => CURRENCIES.some((item) => item.code === code)} />;
     }
     if (field === 'maturity') {
       return (
@@ -127,17 +106,13 @@ export function AssetFields({
     const label = TEXT_LABELS[field];
     if (!label) return null;
     const list = LISTS[field];
+    if (list) {
+      return <SuggestInput key={field} label={t(label)} value={draft[field]} onChange={(value) => onChange({ [field]: value })} suggestions={list.map((value) => ({ value }))} />;
+    }
     return (
       <label key={field} className="labeled-input">
         <span>{t(label)}</span>
-        <input className="text-input" value={draft[field]} onChange={(event) => onChange({ [field]: event.target.value })} list={list ? `asset-${field}` : undefined} />
-        {list && (
-          <datalist id={`asset-${field}`}>
-            {list.map((item) => (
-              <option key={item} value={item} />
-            ))}
-          </datalist>
-        )}
+        <input className="text-input" value={draft[field]} onChange={(event) => onChange({ [field]: event.target.value })} />
       </label>
     );
   };
@@ -162,25 +137,21 @@ export function AssetFields({
       </label>
 
       <div className="form-row">
-        <label className="labeled-input">
-          <span>{t('invest.account')}</span>
-          <select
-            className="text-input"
-            value={draft.accountId}
-            onChange={(event) => {
-              const next = accounts.find((item) => item.id === event.target.value);
-              // The currency follows the account until the user picks another one.
-              const follows = !currencyLocked && draft.currency === account?.currency;
-              onChange({ accountId: event.target.value, ...(follows && next ? { currency: next.currency } : {}) });
-            }}
-          >
-            <AccountOptions accounts={accounts} />
-          </select>
-        </label>
+        <AccountPicker
+          label={t('invest.account')}
+          accounts={accounts}
+          value={draft.accountId}
+          onSelect={(accountId) => {
+            const next = accounts.find((item) => item.id === accountId);
+            // The currency follows the account until the user picks another one.
+            const follows = !currencyLocked && draft.currency === account?.currency;
+            onChange({ accountId, ...(follows && next ? { currency: next.currency } : {}) });
+          }}
+        />
         <label className="labeled-input">
           <span>{t('invest.currency')}</span>
           <select className="text-input" value={draft.currency} disabled={currencyLocked} onChange={(event) => onChange({ currency: event.target.value })}>
-            {[...first, ...others].map((code) => (
+            {currencies.map((code) => (
               <option key={code} value={code}>
                 {code} — {currencyName(code)}
               </option>

@@ -1,6 +1,13 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../lib/i18n';
 import { Icon } from './Icons';
+
+/** Open sheets, the last one on top. The page behind stays still until the last one closes. */
+const openSheets: symbol[] = [];
+
+function syncPageScroll() {
+  document.body.style.overflow = openSheets.length > 0 ? 'hidden' : '';
+}
 
 export function Sheet({
   open,
@@ -18,19 +25,25 @@ export function Sheet({
   footer?: ReactNode;
 }) {
   const t = useT();
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
   useEffect(() => {
     if (!open) return;
+    const id = Symbol('sheet');
+    openSheets.push(id);
+    syncPageScroll();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && openSheets[openSheets.length - 1] === id) closeRef.current();
     };
     document.addEventListener('keydown', onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previous;
+      openSheets.splice(openSheets.indexOf(id), 1);
+      syncPageScroll();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -56,6 +69,10 @@ export interface OptionItem {
   hint?: string;
   icon?: string;
   color?: string;
+  /** Always listed, whatever the search. */
+  pinned?: boolean;
+  /** Listed only when a search finds it. */
+  searchOnly?: boolean;
 }
 
 export function OptionSheet({
@@ -84,8 +101,8 @@ export function OptionSheet({
   }, [open]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter((option) => `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(q));
+    if (!q) return options.filter((option) => !option.searchOnly);
+    return options.filter((option) => option.pinned || `${option.label} ${option.hint ?? ''}`.toLowerCase().includes(q));
   }, [options, query]);
   const resolvedPlaceholder = placeholder ?? t('common.searchPlaceholder');
 

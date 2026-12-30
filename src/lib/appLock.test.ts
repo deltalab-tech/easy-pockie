@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   PIN_MAX_LENGTH,
   PIN_MIN_LENGTH,
-  biometricPlatformAvailable,
+  webAuthnAvailable,
   decodeBase64Url,
   encodeBase64Url,
   generateLockSalt,
   hashPin,
   isValidPin,
   normalizePin,
-  registerBiometricCredential,
-  verifyBiometricCredential,
+  registerPasskey,
+  verifyPasskey,
   verifyPin,
 } from './appLock';
 import { LANGUAGES, translate } from './i18n';
@@ -50,17 +50,17 @@ describe('app lock PIN', () => {
     expect(Array.from(new Uint8Array(decodeBase64Url(encoded)))).toEqual(Array.from(bytes));
   });
 
-  it('reports biometrics as unavailable outside a browser', async () => {
-    expect(await biometricPlatformAvailable()).toBe(false);
-    expect(await verifyBiometricCredential('abc')).toBe(false);
-    expect(await registerBiometricCredential('Ana')).toEqual({ ok: false, error: 'unsupported' });
+  it('reports passkeys as unavailable outside a browser', async () => {
+    expect(webAuthnAvailable()).toBe(false);
+    expect(await verifyPasskey(['abc'])).toBe(false);
+    expect(await registerPasskey('Ana')).toEqual({ ok: false, error: 'unsupported' });
   });
 
   it('has lock labels in all languages', () => {
     for (const lang of LANGUAGES) {
       expect(translate(lang, 'lock.title').length).toBeGreaterThan(0);
       expect(translate(lang, 'lock.unlock').length).toBeGreaterThan(0);
-      expect(translate(lang, 'lock.biometric').length).toBeGreaterThan(0);
+      expect(translate(lang, 'lock.passkey').length).toBeGreaterThan(0);
       expect(translate(lang, 'lock.wrongPin', { remaining: 3 })).toContain('3');
     }
   });

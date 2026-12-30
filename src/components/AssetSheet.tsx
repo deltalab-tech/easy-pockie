@@ -5,7 +5,7 @@ import { KIND_FIELDS } from '../lib/assetDraft';
 import { formatMoney, formatNumber, formatPercent } from '../lib/currencies';
 import { formatDateShort } from '../lib/date';
 import { useT, type MessageKey } from '../lib/i18n';
-import { assetOperations, KIND_ICONS, operationLabelKey, summarizeAsset } from '../lib/investments';
+import { assetOperations, isMatured, KIND_ICONS, operationLabelKey, summarizeAsset } from '../lib/investments';
 import { AssetEditSheet, PriceSheet, RollSheet } from './AssetSheets';
 import { Icon } from './Icons';
 import { OperationSheet, type OperationTarget } from './OperationSheet';
@@ -100,6 +100,25 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
                   <strong className={tone(asset.closing.netProfit)}>{result(asset.closing.netProfit, asset.closing.netReturn)}</strong>
                 </span>
               </div>
+            </section>
+          )}
+
+          {isMatured(asset, summary.quantity) && asset.maturity && (
+            <section className="hint-banner warning matured" role="status">
+              <Icon name="warning" size={16} />
+              <span>
+                <strong>{t(asset.kind === 'option' ? 'invest.expiredOn' : 'invest.maturedOn', { date: formatDateShort(asset.maturity) })}</strong> {t(asset.kind === 'option' ? 'invest.expiredHint' : 'invest.maturedHint')}
+                <span className="asset-actions">
+                  {asset.kind === 'option' && (
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOperation({ asset, kind: 'redeem', settle: 'worthless' })}>
+                      {t('invest.settleWorthless')}
+                    </button>
+                  )}
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOperation({ asset, kind: 'redeem', settle: 'value' })}>
+                    {t('invest.settleValue')}
+                  </button>
+                </span>
+              </span>
             </section>
           )}
 

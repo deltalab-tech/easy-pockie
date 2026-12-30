@@ -9,9 +9,10 @@ import { amountsAgree, assetOperations, buildOperation, canUseAmountOnly, contra
 import { rateOrOne } from '../lib/exchange';
 import { uid } from '../lib/stats';
 import { AmountFields, amountValues, EMPTY_AMOUNTS } from './AmountFields';
-import { AccountOptions, AssetFields } from './AssetFields';
+import { AssetFields } from './AssetFields';
 import { Icon } from './Icons';
 import { MoneyInput } from './MoneyInput';
+import { AccountPicker } from './PickerField';
 import { Sheet } from './Sheet';
 import { useDatedRates } from './useDatedRates';
 
@@ -62,7 +63,6 @@ export function AssetEditSheet({ asset, onClose, notify }: AssetSheetProps) {
             draft={draft}
             onChange={(patch) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev))}
             accounts={state.accounts.filter((account) => (account.type !== 'credit' && !account.archived) || account.id === draft.accountId)}
-            currencies={[draft.currency, state.settings.mainCurrency, ...state.settings.enabledCurrencies]}
             currencyLocked={operations.length > 0}
           />
           <FormError text={error} />
@@ -235,18 +235,13 @@ export function RollSheet({ asset, onClose, notify, onSaved }: AssetSheetProps &
               <span>{t('invest.date')}</span>
               <input type="date" className="text-input" value={date} max={today} onChange={(event) => setDate(event.target.value)} />
             </label>
-            <label className="labeled-input">
-              <span>{t('invest.cashAccount')}</span>
-              <select className="text-input" value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-                <AccountOptions accounts={accounts} />
-              </select>
-            </label>
+            <AccountPicker label={t('invest.cashAccount')} accounts={accounts} value={accountId} onSelect={setAccountId} />
           </div>
           <span className="subsection-title">{t('invest.rollClose', { name: asset.name })}</span>
           <AmountFields value={close} onChange={setClose} currency={asset.currency} size={size} held={held} />
           {feesField(closeFees, setCloseFees)}
           <span className="subsection-title">{t('invest.rollOpen')}</span>
-          <AssetFields draft={draft} onChange={(patch) => setDraft((prev) => (prev ? { ...prev, ...patch, kind: asset.kind } : prev))} accounts={accounts} currencies={[asset.currency]} currencyLocked />
+          <AssetFields draft={draft} onChange={(patch) => setDraft((prev) => (prev ? { ...prev, ...patch, kind: asset.kind } : prev))} accounts={accounts} currencyLocked />
           <AmountFields value={next} onChange={setNext} currency={asset.currency} size={nextSize} hint={canUseAmountOnly(asset.kind) ? t('invest.amountOnlyHint') : undefined} />
           {feesField(nextFees, setNextFees)}
           <FormError text={error} />

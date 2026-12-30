@@ -287,8 +287,10 @@ export interface Settings {
   appLockEnabled: boolean;
   appLockPinHash: string;
   appLockPinSalt: string;
-  appLockBiometric: boolean;
-  appLockCredentialId: string;
+  /** Unlocking with a passkey is offered next to the PIN. Synced, unlike the PIN. */
+  appLockPasskey: boolean;
+  /** Passkeys accepted, one per device or password manager. Missing until the option is first used. */
+  appLockPasskeyIds?: string[];
   appLockAutoLockMs: number;
   hideValuesByDefault: boolean;
   driveReconnectNoticeDismissed: boolean;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useStore, type UserSummary } from '../store';
 import { useT } from '../lib/i18n';
-import { MAX_PIN_ATTEMPTS, PIN_MAX_LENGTH, clearLockAttempts, loadLockAttempts, normalizePin, registerFailedAttempt, verifyBiometricCredential, verifyPin } from '../lib/appLock';
+import { MAX_PIN_ATTEMPTS, PIN_MAX_LENGTH, clearLockAttempts, loadLockAttempts, normalizePin, registerFailedAttempt, verifyPasskey, verifyPin, webAuthnAvailable } from '../lib/appLock';
 import { profileInitials } from '../lib/profiles';
 import { Icon } from './Icons';
 
@@ -22,7 +22,7 @@ function UnlockForm({ user, onBack }: { user: UserSummary; onBack: () => void })
   const displayName = user.name || t('users.unnamed');
   const cooling = cooldownUntil > 0 && now < cooldownUntil;
   const cooldownLeft = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
-  const biometricReady = user.appLockBiometric && user.appLockCredentialId.length > 0;
+  const passkeyReady = user.appLockPasskey && user.appLockPasskeyIds.length > 0 && webAuthnAvailable();
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -78,17 +78,17 @@ function UnlockForm({ user, onBack }: { user: UserSummary; onBack: () => void })
     }
   };
 
-  const unlockBiometric = async () => {
-    if (busy || cooling || !biometricReady) return;
+  const unlockWithPasskey = async () => {
+    if (busy || cooling || !passkeyReady) return;
     setBusy(true);
     setError(null);
-    const ok = await verifyBiometricCredential(user.appLockCredentialId);
+    const ok = await verifyPasskey(user.appLockPasskeyIds);
     setBusy(false);
     if (ok) {
       complete();
       return;
     }
-    setError(t('lock.biometricFailed'));
+    setError(t('lock.passkeyFailed'));
   };
 
   return (
@@ -140,9 +140,9 @@ function UnlockForm({ user, onBack }: { user: UserSummary; onBack: () => void })
           <Icon name="lock" size={18} /> {busy ? t('lock.checking') : t('lock.unlock')}
         </button>
       </form>
-      {biometricReady && (
-        <button type="button" className="btn btn-ghost btn-block" onClick={unlockBiometric} disabled={busy || cooling}>
-          <Icon name="fingerprint" size={18} /> {t('lock.useBiometric')}
+      {passkeyReady && (
+        <button type="button" className="btn btn-ghost btn-block" onClick={unlockWithPasskey} disabled={busy || cooling}>
+          <Icon name="key" size={18} /> {t('lock.usePasskey')}
         </button>
       )}
       <button type="button" className="btn btn-ghost btn-block" onClick={onBack} disabled={busy}>
