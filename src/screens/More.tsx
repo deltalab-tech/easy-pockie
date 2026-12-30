@@ -12,7 +12,6 @@ import { LanguageSelect } from '../components/LanguageSelect';
 import { BackupPanel } from '../components/BackupPanel';
 import { SectionTabs } from '../components/SectionTabs';
 import { Icon } from '../components/Icons';
-import { PrivacyLink } from '../components/PrivacyLink';
 import { ConfirmDialog } from '../components/Sheet';
 import { AccountSheet, CategorySheet, TagSheet } from '../components/ManageSheets';
 import { CurrencyOptions } from '../components/CurrencyOptions';
@@ -574,7 +573,9 @@ export function More({ notify }: { notify: (message: string) => void }) {
               </a>
             </p>
             <p>
-              <PrivacyLink />
+              <a className="repo-link" href="./privacy.html" target="_blank" rel="noreferrer">
+                {t('more.privacyPolicy')}
+              </a>
             </p>
             <p className="muted small">{t('more.aboutPwa')}</p>
           </section>

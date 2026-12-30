@@ -145,10 +145,33 @@ Sync is **optional** and uses Google sign-in (Google Identity Services) and the 
    - `http://localhost:4173` — for testing with `npm run preview`;
    - `http://localhost:5173` — for testing with `npm run dev`;
    - or your own server's HTTPS domain, for example `https://finance.example.com`.
-6. After finishing the configuration above, go back to **APIs & Services → OAuth consent screen → Audience → Test users**. Keep the app in **Testing** mode and add your own Google account as a test user — this is the default configuration because this is your own personal application. Add any other Google accounts you intend to use with the app as test users too, since only listed test users can sign in while the app is in Testing mode. (Test users become available only after the consent screen configuration is complete.)
-   To move the app to **In production**, Google first asks for the branding details: app name, support email, home page (`https://deltalab-tech.github.io/easy-pockie/`), privacy policy (`https://deltalab-tech.github.io/easy-pockie/privacy.html`) and the authorized domain `deltalab-tech.github.io`. If you host your own copy, use its addresses and review the policy text.
+6. Choose who can sign in, under **APIs & Services → OAuth consent screen → Audience**:
+   - **Testing** (initial status): add your own Google account, and any other you intend to use, under **Test users**. Only they can sign in, and Google ends each authorization after 7 days.
+   - **In production** (recommended for continued use): no list of accounts and no 7-day limit. See [Move the Google app to production](#move-the-google-app-to-production).
 7. Copy the generated Client ID (it ends in `.apps.googleusercontent.com`).
 8. Open the app, go to **More → Backup → Google Drive sync**, paste the Client ID into **OAuth client ID (Google Cloud)**, and tap **Connect Google Drive**. Authorize with your Google account.
+
+### Move the Google app to production
+
+This changes only who can authorize the sign-in and for how long. It does not publish your data: each person reaches only their own Drive.
+
+1. Make sure the home page and the privacy policy are already online, because Google asks for both addresses.
+2. In **OAuth consent screen → Branding**, fill in:
+
+   | Field | Value for this repository |
+   |---|---|
+   | App name | `Easy Pockie` |
+   | User support email | an address of yours; people who authorize the app may see it |
+   | Application home page | `https://deltalab-tech.github.io/easy-pockie/` |
+   | Application privacy policy link | `https://deltalab-tech.github.io/easy-pockie/privacy.html` |
+   | Authorized domains | `deltalab-tech.github.io` |
+   | Developer contact information | your email |
+
+   If you host your own copy, use your own addresses and review the text of the policy. A logo is optional and usually makes Google verify the brand before showing it.
+3. In **OAuth consent screen → Audience**, click **Publish app** and confirm. **Back to testing**, on the same page, undoes it.
+4. In the app, tap **Disconnect** and connect Google Drive again, so that the authorization is issued in production.
+
+The app only asks for `openid`, `email` and `drive.appdata`. Google lists `drive.appdata` as a [non-sensitive scope](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), so the review for sensitive scopes should not apply. Google may still ask to verify the brand (name, logo and domain) or show an unverified app notice. If it requires the home page to link to the privacy policy, note that this link is in **More → Settings → About**. The hourly renewal described below still applies in production.
 
 ### Daily use
 
@@ -166,16 +189,17 @@ Sync is **optional** and uses Google sign-in (Google Identity Services) and the 
 
 - **Google does not accept non-localhost HTTP origins.** Sign-in works at `http://localhost:4173` (or `http://localhost:5173`) on a computer and at any published HTTPS address, but not at `http://192.168.x.x` when accessing from a phone on the local network. To connect from a phone, use the app published over HTTPS (such as GitHub Pages) or a server with HTTPS.
 - You must provide your own OAuth Client ID; the app ships with no fixed credentials.
-- To avoid frequent reconnections, allow pop-ups for the app's address and, in Google Cloud, move the OAuth app from **Testing** to **In production** (**Publish app**): in Testing, Google ends each authorization after 7 days. A connection that never expires would need a server to keep the refresh token, which this app does not have.
+- To avoid frequent reconnections, allow pop-ups for the app's address and [move the Google app to production](#move-the-google-app-to-production). A connection that never expires would need a server to keep the refresh token, which this app does not have.
 - There is no conflict merging and no real-time sync between devices. If another device changed the backup since the last sync, automatic sync stops and asks which version to keep instead of overwriting it. Connecting asks the same when the backup came from another device; to sync between two devices, connect on the one with the newest data and send, then connect on the other and receive before editing. Choosing **Ignore and adjust manually** sends and receives nothing: automatic sync stays paused on that device until you upload, download, or turn **Sync automatically** off and on in **More → Backup**.
 - There is **one backup file per Google account**. If two local users connect to the same Google account, they share that file and are asked which version to keep whenever the other one changes it; in that case use different Google accounts or the JSON backup.
 
 ### Common Drive issues
 
-- **"Access blocked" / `Error 403: access_denied`**: this comes from the Google OAuth consent screen, not from the app. In the default setup for your own application, the app stays in **Testing** mode and only accounts listed under **OAuth consent screen → Audience → Test users** can sign in. Open the consent screen settings, add the Google account you use to connect under **Test users** (or click **Publish app** to move to Production if you prefer to make it available to other accounts), wait a minute, and try **Connect Google Drive** again. If the error mentions the app has not completed verification, publishing the app or using a test user resolves it for personal use.
+- **"Access blocked" / `Error 403: access_denied`**: this comes from the Google OAuth consent screen, not from the app. In **Testing**, only the accounts listed under **OAuth consent screen → Audience → Test users** can sign in. Add your account there or [move the app to production](#move-the-google-app-to-production), wait a minute, and try **Connect Google Drive** again.
 - **Sign-in denied or origin error**: make sure the exact origin (scheme + host + port, no path) is listed under **Authorized JavaScript origins** for the same Client ID pasted into the app. Changes in Google Cloud can take a few minutes to propagate.
 - **"No backup found on Google Drive"**: tap **Send to Drive** first.
 - **"Google session expired" / reconnect needed**: the renewal was refused (pop-up blocked or closed, access revoked, or expired consent). Allow pop-ups for the app's address and tap reconnect. Your local data is not affected.
+- **"To switch to external production, provide a valid app name, support email and URLs"**: Google needs the branding details first; see [Move the Google app to production](#move-the-google-app-to-production).
 - **Failed to load Google script**: check your internet connection, ad blockers, or privacy extensions.
 - **Drive API disabled**: confirm the Google Drive API is enabled in the project.
 
@@ -209,6 +233,8 @@ The repository includes [`.github/workflows/deploy.yml`](.github/workflows/deplo
 - In **Settings → Pages**, the source must be **GitHub Actions**.
 - The first deploy takes a few minutes. Once published, add `https://deltalab-tech.github.io` to the Google Cloud authorized JavaScript origins to enable Drive.
 
+To release a new version, update the number in `package.json`, `package-lock.json`, the top of this file and `more.aboutPwa` in the six `src/lib/messages.*.ts` files, then push to `main`. Installed copies update the next time they are opened with an internet connection; if the old version still shows, close and open the app again.
+
 ### Other servers or static hosting
 
 To use on any other HTTPS server (Nginx, Apache, Netlify, Vercel, Cloudflare Pages, etc.) or locally:
@@ -217,13 +243,13 @@ To use on any other HTTPS server (Nginx, Apache, Netlify, Vercel, Cloudflare Pag
 npm run build
 ```
 
-Upload **the entire contents of the `dist/` folder** to your host. The app uses relative paths (`base: './'`), so it works both at a domain root and in a subfolder, and requires no Node server, database, environment variables, or secrets. Use HTTPS so PWA installation, offline mode, passkeys, and Google Drive work. After publishing on a new domain, add that domain's HTTPS origin to the Google Cloud **Authorized JavaScript origins** to use Drive.
+Upload **the entire contents of the `dist/` folder** to your host. The app uses relative paths (`base: './'`), so it works both at a domain root and in a subfolder, and requires no Node server, database, environment variables, or secrets. Use HTTPS so PWA installation, offline mode, passkeys, and Google Drive work. After publishing on a new domain, add that domain's HTTPS origin to the Google Cloud **Authorized JavaScript origins** to use Drive, and review `public/privacy.html`, which names GitHub Pages as the host and this repository as the contact.
 
 To install as an app: on Android/Chrome use **Install app** or **Add to Home screen**; on iPhone/Safari use **Share → Add to Home Screen**. After the first load, the app opens offline.
 
 ## Privacy and local storage
 
-The privacy policy shown to users is [`public/privacy.html`](public/privacy.html), published at <https://deltalab-tech.github.io/easy-pockie/privacy.html>. Update it whenever the app starts to send data to another service.
+The [privacy policy](https://deltalab-tech.github.io/easy-pockie/privacy.html) is a static page in English ([`public/privacy.html`](public/privacy.html)), linked from **More → Settings → About**. Update its text and date whenever the app starts to send data to another service.
 
 - Data stays only in this browser's `localStorage`: the user list and active session live in `easy-pockie.users.v1`, each user lives in `easy-pockie.user.<id>`, and each user's saved Google Drive session lives in `easy-pockie.drive.<id>`, and a random id that identifies this browser in Drive backups lives in `easy-pockie.device`. Data saved by older versions under other key names (see `src/lib/legacyNames.ts`) is migrated automatically on launch. Clearing site data erases everything.
 - If `localStorage` is full, the user's data is kept in the browser's larger IndexedDB storage instead. If neither can be written, a notice offers a backup export.
@@ -232,7 +258,7 @@ The privacy policy shown to users is [`public/privacy.html`](public/privacy.html
 - Each browser/device has its own data; without Google Drive, use the JSON backup to move data between them.
 - Statement files are processed only in the browser; nothing is uploaded when importing a statement. Receipt images are never stored: they are sent only to the AI provider when AI receipt reading is enabled and discarded after extraction (if AI fails, no image is kept). Content sent to an AI feature (financial summary or receipt image when AI receipt reading is enabled) goes directly to the chosen provider — in free mode, to community providers such as AI Horde, LLM7, and Pollinations.
 - The app lock (PIN) stays only on this device, per user, and is never included in exports or backups; only the passkey option is synced.
-- Exchange rates are fetched from Yahoo Finance through public CORS proxies (which see the requested symbols, not your financial data).
+- Exchange rates and investment prices are fetched from Yahoo Finance through public CORS proxies, which see the requested symbols, the periods and the text typed in the symbol search, never amounts or quantities. Assets with a symbol always get their prices automatically.
 - There is no app-owned login, automatic bank connection, billing, ads, or telemetry. Google Drive is optional, accessed only when you connect your account and enter a Client ID. The current access token is saved per user in this browser's `localStorage` so the connection survives reloads, closing the browser, and signing out and back in; it is renewed when there are changes to send, and it is removed and revoked when you tap **Disconnect**, erase the user's data, or revoke access on the Google side.
 
 ## Development and tests

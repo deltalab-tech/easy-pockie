@@ -4,7 +4,6 @@ import { currencyName, formatMoney } from '../lib/currencies';
 import { useT } from '../lib/i18n';
 import { LanguageSelect } from '../components/LanguageSelect';
 import { Icon } from '../components/Icons';
-import { PrivacyLink } from '../components/PrivacyLink';
 import { CurrencyOptions } from '../components/CurrencyOptions';
 
 export function Onboarding() {
@@ -83,9 +82,7 @@ export function Onboarding() {
         )}
 
         <p className="privacy-note">
-          <Icon name="info" size={15} /> <span>
-            {t('onboarding.privacy')} <PrivacyLink />
-          </span>
+          <Icon name="info" size={15} /> {t('onboarding.privacy')}
         </p>
       </div>
     </main>
