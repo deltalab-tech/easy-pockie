@@ -6,7 +6,7 @@ import { AI_CONSENT_VERSION, aiConsentMessage } from './ai';
 import { backupFileName, buildBackupSnapshot, rebaseRates, restoreBackupSecrets } from './backup';
 import { buildCashflow } from './cashflow';
 import { adjustClosedInvoices, applyDueCardInvoices, dueDateForClosing, invoiceAdjustments } from './creditCard';
-import { DriveError, remoteChangedElsewhere, uploadBackupToDrive } from './drive';
+import { DriveError, driveSource, remoteChangedElsewhere, uploadBackupToDrive } from './drive';
 import { deleteEntries, deleteImport, postRecurringNow, previewRecurringPause, rescheduleRecurringState, upsertEntries, withEntryStatus } from './entryActions';
 import { setLanguage, type Language } from './i18n';
 import { assignImportRefs, isAlreadyImported, parseStatement } from './importers';
@@ -151,6 +151,13 @@ describe('Google Drive backup', () => {
     expect(remoteChangedElsewhere(file, { driveLastSyncedAt: 990_000 })).toBe(false);
     expect(remoteChangedElsewhere(file, { driveLastSyncedAt: 500_000 })).toBe(true);
     expect(remoteChangedElsewhere(file, { driveLastSyncedAt: null })).toBe(true);
+    const items = new Map<string, string>();
+    const storage = { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value), removeItem: (key: string) => void items.delete(key) };
+    const source = driveSource(storage, 'u1');
+    expect(driveSource(storage, 'u1')).toBe(source);
+    // An upload whose answer was lost is still recognized; one by another user of this browser is not.
+    expect(remoteChangedElsewhere({ ...file, source }, { driveLastSyncedAt: 1, driveRemoteModifiedAt: 5 }, source)).toBe(false);
+    expect(remoteChangedElsewhere({ ...file, source }, { driveLastSyncedAt: 1, driveRemoteModifiedAt: 5 }, driveSource(storage, 'u2'))).toBe(true);
   });
 });
 

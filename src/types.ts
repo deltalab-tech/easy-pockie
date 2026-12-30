@@ -250,6 +250,8 @@ export interface InvestmentOperation {
   proceedsKind?: ProceedsKind;
   /** Shared by the two operations of a roll. */
   rollId?: string;
+  /** Shared by the closing of an option and the trade of its underlying asset at the strike. */
+  exerciseId?: string;
   notes?: string;
   createdAt: number;
   updatedAt: number;

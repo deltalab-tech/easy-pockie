@@ -1,6 +1,6 @@
 import type { AppState, AssetKind, Entry, InvestmentAsset, InvestmentClosing, InvestmentOperation, OperationKind } from '../types';
 import { currencyInfo, roundAmount } from './currencies';
-import { addMonthsToKey, daysInMonth, todayISO } from './date';
+import { addDays, addMonthsToKey, daysInMonth, todayISO } from './date';
 import { translate, type MessageKey } from './i18n';
 
 export const ASSET_KINDS: AssetKind[] = ['stock', 'etf', 'fund', 'reit', 'bond', 'deposit', 'option', 'certificate', 'commodity', 'pension', 'crypto', 'other'];
@@ -186,6 +186,74 @@ export function summarizeAsset(asset: InvestmentAsset, operations: InvestmentOpe
 /** Still held on or after its maturity: only the user knows how it was settled. */
 export function isMatured(asset: InvestmentAsset, quantity: number, today = todayISO()): boolean {
   return quantity > 0 && asset.maturity !== undefined && asset.maturity <= today;
+}
+
+// ---------------------------------------------------------------- exercise of options
+
+/** What the exercise does with the underlying asset: a bought call or a sold put receives it. */
+export function exerciseKind(option: InvestmentAsset): 'buy' | 'redeem' {
+  return (option.right === 'put') === (option.position === 'short') ? 'buy' : 'redeem';
+}
+
+/** Registered asset the option refers to, by symbol (with or without the exchange suffix) or name. */
+export function underlyingOf(option: InvestmentAsset, assets: InvestmentAsset[]): InvestmentAsset | undefined {
+  const wanted = option.underlying?.trim().toUpperCase();
+  if (!wanted) return undefined;
+  const matches = assets.filter((asset) => {
+    if (asset.kind === 'option' || asset.currency !== option.currency) return false;
+    const symbol = asset.symbol?.toUpperCase();
+    return symbol === wanted || symbol?.split('.')[0] === wanted || asset.name.trim().toUpperCase() === wanted;
+  });
+  const score = (asset: InvestmentAsset) => (asset.closing ? 0 : 2) + (asset.accountId === option.accountId ? 1 : 0);
+  return matches.sort((a, b) => score(b) - score(a))[0];
+}
+
+export interface ExerciseOutlook {
+  outcome: 'exercise' | 'worthless';
+  price: number;
+  date: string;
+}
+
+/** Likely end of a matured option, from the last price of its underlying asset. Only a suggestion. */
+export function exerciseOutlook(option: InvestmentAsset, assets: InvestmentAsset[], operations: InvestmentOperation[]): ExerciseOutlook | null {
+  const underlying = underlyingOf(option, assets);
+  if (!underlying || !option.strike || !option.maturity) return null;
+  const known = priceAt(underlying, assetOperations(operations, underlying.id), option.maturity);
+  // An old price says nothing about the maturity date.
+  if (!known || known.date < addDays(option.maturity, -5)) return null;
+  const inTheMoney = option.right === 'put' ? known.price < option.strike : known.price > option.strike;
+  return { outcome: inTheMoney ? 'exercise' : 'worthless', price: known.price, date: known.date };
+}
+
+/** Closes the option at zero and trades its underlying asset at the strike, as a linked pair. */
+export function exerciseOperations(input: {
+  ids: [string, string, string];
+  option: InvestmentAsset;
+  underlying: InvestmentAsset;
+  contracts: number;
+  strike: number;
+  accountId: string;
+  cashCurrency: string;
+  date: string;
+  fees: number;
+  rates: Record<string, number>;
+  now: number;
+}): [InvestmentOperation, InvestmentOperation] {
+  const { option, underlying, contracts, strike, now } = input;
+  const shared = { accountId: input.accountId, cashCurrency: input.cashCurrency, date: input.date, rates: input.rates, extra: { exerciseId: input.ids[2] } };
+  const quantity = round8(contracts * contractSizeOf(option));
+  return [
+    buildOperation({ ...shared, id: input.ids[0], asset: option, kind: 'redeem', trade: { quantity: contracts, unitPrice: 0, total: 0 }, fees: 0, now }),
+    buildOperation({
+      ...shared,
+      id: input.ids[1],
+      asset: underlying,
+      kind: exerciseKind(option),
+      trade: { quantity, unitPrice: strike, total: roundAmount(quantity * strike, option.currency) },
+      fees: input.fees,
+      now: now + 1,
+    }),
+  ];
 }
 
 /** Result stored with the asset once nothing is held anymore. */
@@ -462,7 +530,7 @@ export function buildOperation(input: {
   rates: Record<string, number>;
   /** Amount in the account currency typed by the user, without sign. */
   cash?: number | null;
-  extra?: Pick<InvestmentOperation, 'proceedsKind' | 'rollId' | 'notes'>;
+  extra?: Pick<InvestmentOperation, 'proceedsKind' | 'rollId' | 'exerciseId' | 'notes'>;
   base?: InvestmentOperation;
   now: number;
 }): InvestmentOperation {
@@ -488,9 +556,10 @@ export function buildOperation(input: {
     createdAt: input.base?.createdAt ?? input.now,
     updatedAt: input.now,
   };
-  const { proceedsKind, rollId, notes } = input.extra ?? {};
+  const { proceedsKind, rollId, exerciseId, notes } = input.extra ?? {};
   if (kind === 'proceeds') next.proceedsKind = proceedsKind ?? 'other';
   if (rollId) next.rollId = rollId;
+  if (exerciseId) next.exerciseId = exerciseId;
   if (notes) next.notes = notes;
   return next;
 }

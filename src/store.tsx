@@ -44,14 +44,17 @@ import {
   clearStoredDriveSession,
   deleteBackupFromDrive,
   downloadBackupFromDrive,
+  driveSource,
   fetchGoogleEmail,
   getDriveBackupMeta,
   remoteChangedElsewhere,
   loadDriveSession,
+  loadGoogleIdentityScript,
   requestDriveToken,
   revokeDriveToken,
   saveDriveSession,
   uploadBackupToDrive,
+  type DriveBackupMeta,
   type DriveToken,
   type StoredDriveSession,
 } from './lib/drive';
@@ -194,32 +197,7 @@ const tabChannel = typeof BroadcastChannel === 'undefined' ? null : new Broadcas
 
 const StoreContext = createContext<StoreValue | null>(null);
 
-function stateSignature(state: AppState | null): string {
-  if (!state) return '';
-  const { settings, ...rest } = state;
-  return JSON.stringify({
-    ...rest,
-    settings: {
-      ...settings,
-      driveLastSyncedAt: null,
-      driveRemoteModifiedAt: null,
-      rates: {},
-      ratesUpdatedAt: null,
-      ratesSource: '',
-      appLockEnabled: false,
-      appLockPinHash: '',
-      appLockPinSalt: '',
-      appLockPasskey: settings.appLockPasskey,
-      appLockPasskeyIds: settings.appLockPasskeyIds,
-      appLockAutoLockMs: 0,
-      driveReconnectNoticeDismissed: false,
-      driveSyncPaused: false,
-      hideValuesByDefault: true,
-      dataUpdatedAt: null,
-    },
-  });
-}
-
+/** What the user entered or chose. Only changes here are worth a new backup. */
 function contentSignature(state: AppState): string {
   const { settings, assets, ...rest } = state;
   return JSON.stringify({
@@ -297,6 +275,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [saveFailed, setSaveFailed] = useState(false);
   const [unreadableProfiles, setUnreadableProfiles] = useState<string[]>([]);
   const [driveRetry, setDriveRetry] = useState(0);
+  const [driveRenewArmed, setDriveRenewArmed] = useState(false);
 
   const profilesRef = useRef(profiles);
   const activeUserIdRef = useRef(activeUserId);
@@ -359,12 +338,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setDriveToken(token);
     setDriveEmail(email);
     setDriveNeedsReconnect(false);
+    setDriveRenewArmed(false);
+    // What waited for the session is sent without the delay of earlier failures.
+    driveFailuresRef.current = 0;
     persistDriveSession(userId, token, email);
   }, [persistDriveSession]);
 
   const applyDriveSession = useCallback((userId: string, session: StoredDriveSession | null) => {
     driveUserIdRef.current = userId;
     lastSyncedSignatureRef.current = null;
+    setDriveRenewArmed(false);
     if (!session) {
       driveTokenRef.current = null;
       driveSessionKnownRef.current = false;
@@ -375,7 +358,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setDriveNeedsReconnect(false);
       return;
     }
-    const valid = Boolean(session.accessToken && session.expiresAt > Date.now());
+    // An expired token is kept: it is renewed when there is something to send. An empty one means that renewing failed.
+    const valid = Boolean(session.accessToken);
     const token = valid ? { accessToken: session.accessToken, expiresAt: session.expiresAt } : null;
     driveTokenRef.current = token;
     driveSessionKnownRef.current = true;
@@ -417,6 +401,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setDriveCompare(null);
   }, []);
 
+  /** The current token while it lasts, or the one another tab has just renewed. */
+  const usableDriveToken = useCallback((userId: string): DriveToken | null => {
+    const lasts = (token: DriveToken | null): token is DriveToken => token !== null && Boolean(token.accessToken) && token.expiresAt > Date.now() + 60_000;
+    if (lasts(driveTokenRef.current)) return driveTokenRef.current;
+    if (!driveSessionKnownRef.current) return null;
+    const stored = loadDriveSession(localStorage, userId);
+    if (!lasts(stored)) return null;
+    const token = { accessToken: stored.accessToken, expiresAt: stored.expiresAt };
+    applyFreshDriveToken(userId, token, stored.email);
+    return token;
+  }, [applyFreshDriveToken]);
+
+  /**
+   * Google opens a small window even to renew, and browsers only allow it right after a click or tap.
+   * Throws when it fails; only a refusal asks the user to reconnect, not a network problem.
+   */
   const renewDriveToken = useCallback(async (force = false): Promise<DriveToken | null> => {
     const userId = driveUserIdRef.current ?? activeUserIdRef.current;
     if (!userId || userId !== activeUserIdRef.current) return null;
@@ -424,31 +424,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const profile = profilesRef.current.find((item) => item.id === userId);
     const clientId = profile?.state.settings.driveClientId.trim() ?? '';
     if (!clientId) return null;
-    const current = driveTokenRef.current;
-    if (!force && current && current.expiresAt > Date.now() + 60_000) return current;
+    const current = usableDriveToken(userId);
+    if (!force && current) return current;
     if (driveRefreshRef.current) return driveRefreshRef.current;
     const task = (async (): Promise<DriveToken | null> => {
       try {
-        const token = await requestDriveToken(clientId, { silent: true });
+        const token = await requestDriveToken(clientId, { silent: true, loginHint: driveEmailRef.current });
         if (userId !== activeUserIdRef.current) return null;
         applyFreshDriveToken(userId, token, driveEmailRef.current);
         return token;
-      } catch {
-        return null;
+      } catch (error) {
+        const temporary = !isBrowserOnline() || (error instanceof DriveError && (error.code === 'script' || error.code === 'network'));
+        const existing = driveTokenRef.current;
+        if (!temporary && userId === activeUserIdRef.current && (force || !existing || existing.expiresAt <= Date.now())) markDriveReconnect(userId);
+        throw error;
       }
     })();
     driveRefreshRef.current = task;
     try {
-      const token = await task;
-      if (!token && userId === activeUserIdRef.current && isBrowserOnline()) {
-        const existing = driveTokenRef.current;
-        if (!existing || existing.expiresAt <= Date.now()) markDriveReconnect(userId);
-      }
-      return token;
+      return await task;
     } finally {
       if (driveRefreshRef.current === task) driveRefreshRef.current = null;
     }
-  }, [applyFreshDriveToken, markDriveReconnect]);
+  }, [applyFreshDriveToken, markDriveReconnect, usableDriveToken]);
 
   const runDriveOperation = useCallback(async <T,>(operation: (accessToken: string) => Promise<T>): Promise<T> => {
     const userId = activeUserIdRef.current;
@@ -459,10 +457,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const renewed = await renewDriveToken(false);
       if (renewed) token = renewed;
     }
-    if (!token || token.expiresAt <= Date.now()) {
-      if (userId === activeUserIdRef.current && isBrowserOnline()) markDriveReconnect(userId);
-      throw new DriveError('auth', 'Session expired');
-    }
+    if (!token || token.expiresAt <= Date.now()) throw new DriveError('auth', 'Session expired');
     try {
       return await operation(token.accessToken);
     } catch (error) {
@@ -478,7 +473,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             throw retryError;
           }
         }
-        if (userId === activeUserIdRef.current && isBrowserOnline()) markDriveReconnect(userId);
       }
       throw error;
     }
@@ -539,8 +533,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // The tab that made the change is the one that uploads it, unless this one also has something to send.
         const { dataUpdatedAt, driveLastSyncedAt } = fresh.settings;
         const alreadySent = driveLastSyncedAt !== null && dataUpdatedAt !== null && driveLastSyncedAt >= dataUpdatedAt;
-        const nothingToSend = lastSyncedSignatureRef.current === stateSignature(stateRef.current);
-        if (alreadySent || nothingToSend) lastSyncedSignatureRef.current = stateSignature(fresh);
+        const nothingToSend = stateRef.current !== null && lastSyncedSignatureRef.current === contentSignature(stateRef.current);
+        if (alreadySent || nothingToSend) lastSyncedSignatureRef.current = contentSignature(fresh);
       }
       setProfiles((prev) =>
         prev.some((profile) => profile.id === id)
@@ -585,33 +579,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       stored = null;
     }
     applyDriveSession(activeUserId, stored);
-    if (stored && !(stored.accessToken && stored.expiresAt > Date.now() + 5 * 60_000)) {
-      void renewDriveToken(false);
-    }
-  }, [hydrated, activeUserId, creatingNewUser, applyDriveSession, renewDriveToken]);
+  }, [hydrated, activeUserId, creatingNewUser, applyDriveSession]);
 
+  // Changes are waiting for a new token: the next click or tap allows the renewal.
   useEffect(() => {
-    if (!hydrated || !activeUserId || creatingNewUser) return;
-    const maybeRenew = () => {
-      if (document.visibilityState === 'hidden') return;
-      if (driveUserIdRef.current !== activeUserIdRef.current) return;
-      if (!driveSessionKnownRef.current || driveNeedsReconnectRef.current) return;
-      const token = driveTokenRef.current;
-      if (!token) return;
-      if (token.expiresAt > Date.now() + 5 * 60_000) return;
-      void renewDriveToken(false);
+    if (!driveRenewArmed || !driveToken) return;
+    void loadGoogleIdentityScript().catch(() => undefined);
+    const renew = () => {
+      if (!isBrowserOnline()) return;
+      void renewDriveToken(false).catch(() => undefined);
     };
-    const timer = window.setInterval(maybeRenew, 60_000);
-    document.addEventListener('visibilitychange', maybeRenew);
-    window.addEventListener('focus', maybeRenew);
-    window.addEventListener('online', maybeRenew);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', maybeRenew);
-      window.removeEventListener('focus', maybeRenew);
-      window.removeEventListener('online', maybeRenew);
-    };
-  }, [hydrated, activeUserId, creatingNewUser, driveToken, renewDriveToken]);
+    window.addEventListener('click', renew, { capture: true });
+    return () => window.removeEventListener('click', renew, { capture: true });
+  }, [driveRenewArmed, driveToken, renewDriveToken]);
 
   useEffect(() => {
     if (creatingNewUser || profiles.length === 0) return;
@@ -744,7 +724,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  const showDriveConflict = useCallback((local: AppState, remoteModifiedAt: number | null) => {
+  const showDriveConflict = useCallback((local: AppState, remote: DriveBackupMeta | null) => {
+    // The upload time is always later than the change, so it only serves for files without the latter.
+    const remoteModifiedAt = remote?.dataUpdatedAt ?? remote?.modifiedTime ?? null;
     const compare: DriveCompare = {
       localModifiedAt: stateLastModifiedAt(local) || null,
       remoteModifiedAt,
@@ -935,7 +917,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!hydrated || !state.settings.onboarded || creatingNewUser) return;
     if (!activeUserId || !driveToken) return;
     if (!state.settings.driveAutoSync || state.settings.driveSyncPaused || driveCompare) return;
-    const signature = stateSignature(state);
+    const signature = contentSignature(state);
     if (lastSyncedSignatureRef.current === null) {
       const { dataUpdatedAt, driveLastSyncedAt } = state.settings;
       const unsent = driveLastSyncedAt !== null && dataUpdatedAt !== null && dataUpdatedAt > driveLastSyncedAt;
@@ -947,28 +929,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(async () => {
       if (driveSyncingRef.current) return;
       const current = profilesRef.current.find((profile) => profile.id === targetId)?.state;
-      if (!current || activeUserIdRef.current !== targetId) return;
+      if (!current || activeUserIdRef.current !== targetId || !isBrowserOnline()) return;
+      if (!usableDriveToken(targetId) && !navigator.userActivation?.isActive) {
+        setDriveRenewArmed(true);
+        return;
+      }
       driveSyncingRef.current = true;
       setDriveSyncing(true);
       const now = Date.now();
-      const signatureState: AppState = { ...current, settings: { ...current.settings, driveLastSyncedAt: now } };
-      let conflictTime: number | null = null;
+      const source = driveSource(localStorage, targetId);
+      let conflict: DriveBackupMeta | null = null;
       try {
         const text = await serializeBackup(current, now);
         const saved = await runDriveOperation((accessToken) =>
           uploadBackupToDrive(accessToken, text, (remote) => {
-            if (!remoteChangedElsewhere(remote, current.settings)) return true;
-            conflictTime = remote.modifiedTime;
+            if (!remoteChangedElsewhere(remote, current.settings, source)) return true;
+            conflict = remote;
             return false;
-          }),
+          }, { source, dataUpdatedAt: stateLastModifiedAt(current) }),
         );
         driveFailuresRef.current = 0;
-        lastSyncedSignatureRef.current = stateSignature(signatureState);
+        lastSyncedSignatureRef.current = contentSignature(current);
         if (activeUserIdRef.current === targetId) markSynced(targetId, now, saved.modifiedTime);
       } catch (error) {
         if (activeUserIdRef.current !== targetId) return;
         if (error instanceof DriveError && error.code === 'conflict') {
-          showDriveConflict(current, conflictTime);
+          showDriveConflict(current, conflict);
           return;
         }
         driveFailuresRef.current++;
@@ -979,7 +965,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     }, Math.min(5 * 60_000, 2500 * 2 ** driveFailuresRef.current));
     return () => window.clearTimeout(timer);
-  }, [hydrated, state, activeUserId, driveToken, driveCompare, driveRetry, creatingNewUser, runDriveOperation, markSynced, showDriveConflict]);
+  }, [hydrated, state, activeUserId, driveToken, driveCompare, driveRetry, creatingNewUser, runDriveOperation, usableDriveToken, markSynced, showDriveConflict]);
 
   useEffect(() => {
     const retryNow = () => {
@@ -1114,7 +1100,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setUnreadableProfiles([]);
       },
       drive: {
-        connected: Boolean(driveToken && driveToken.expiresAt > Date.now()),
+        connected: Boolean(driveToken),
         email: driveEmail,
         connecting: driveConnecting,
         syncing: driveSyncing,
@@ -1140,25 +1126,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return { ok: false, error: tr('store.notLoaded') };
         }
         try {
-          const token = await requestDriveToken(clientId);
+          const token = await requestDriveToken(clientId, { loginHint: driveEmailRef.current });
           if (activeUserIdRef.current !== userId) return { ok: false, error: tr('drive.errorCancelled') };
-          const email = await fetchGoogleEmail(token.accessToken);
+          const email = (await fetchGoogleEmail(token.accessToken)) ?? driveEmailRef.current;
           if (activeUserIdRef.current !== userId) return { ok: false, error: tr('drive.errorCancelled') };
           const meta = await getDriveBackupMeta(token.accessToken);
           if (activeUserIdRef.current !== userId) return { ok: false, error: tr('drive.errorCancelled') };
           applyFreshDriveToken(userId, token, email);
-          lastSyncedSignatureRef.current = stateSignature(stateRef.current);
-          if (meta) {
-            const localModifiedAt = stateLastModifiedAt(stateRef.current ?? current);
-            const localTime = localModifiedAt > 0 ? localModifiedAt : null;
-            const remoteTime = meta.modifiedTime;
-            const compare: DriveCompare = {
-              localModifiedAt: localTime,
-              remoteModifiedAt: remoteTime,
-              remoteNewer: remoteTime !== null && (localTime === null || remoteTime > localTime),
-            };
-            driveCompareRef.current = compare;
-            setDriveCompare(compare);
+          // Changes made while disconnected are sent by the automatic sync.
+          lastSyncedSignatureRef.current = null;
+          const local = stateRef.current ?? current;
+          if (meta && remoteChangedElsewhere(meta, local.settings, driveSource(localStorage, userId))) {
+            showDriveConflict(local, meta);
           } else {
             clearDriveCompare();
             setDriveSyncPaused(false);
@@ -1213,11 +1192,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setDriveSyncing(true);
         try {
           const now = Date.now();
-          const signatureState: AppState = { ...current, settings: { ...current.settings, driveLastSyncedAt: now } };
           const text = await serializeBackup(current, now);
-          const saved = await runDriveOperation((accessToken) => uploadBackupToDrive(accessToken, text));
+          const saved = await runDriveOperation((accessToken) =>
+            uploadBackupToDrive(accessToken, text, undefined, { source: driveSource(localStorage, targetId), dataUpdatedAt: stateLastModifiedAt(current) }),
+          );
           clearDriveCompare();
-          lastSyncedSignatureRef.current = stateSignature(signatureState);
+          lastSyncedSignatureRef.current = contentSignature(current);
           if (activeUserIdRef.current === targetId) markSynced(targetId, now, saved.modifiedTime);
           return { ok: true };
         } catch (error) {
@@ -1268,7 +1248,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (opened.key) restored.settings.backupKey = opened.key;
           restored.settings.driveSyncPaused = false;
           const localized = localizeState(restored, restored.settings.language);
-          lastSyncedSignatureRef.current = stateSignature(localized);
+          lastSyncedSignatureRef.current = contentSignature(localized);
           clearDriveCompare();
           // Keeps the backup's own change time, so the data is not seen as a new local change.
           setProfiles((prev) => prev.map((profile) => (profile.id === targetId ? { ...profile, state: localized } : profile)));
@@ -1685,6 +1665,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     driveCompare,
     clearDriveCompare,
     setDriveSyncPaused,
+    showDriveConflict,
     ratesLoading,
     ratesError,
     refreshRates,

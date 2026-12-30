@@ -51,13 +51,25 @@ export function AccountPicker({ label, accounts, value, onSelect }: { label: str
 export const NEW_ASSET = '';
 
 /** Finished assets only show up when searched for. */
-export function AssetPicker({ assets, value, onSelect }: { assets: InvestmentAsset[]; value: string; onSelect: (assetId: string) => void }) {
+export function AssetPicker({
+  assets,
+  value,
+  onSelect,
+  label,
+  allowNew = true,
+}: {
+  assets: InvestmentAsset[];
+  value: string;
+  onSelect: (assetId: string) => void;
+  label?: string;
+  allowNew?: boolean;
+}) {
   const { state } = useStore();
   const t = useT();
   const options = useMemo<OptionItem[]>(() => {
     const accountNames = new Map(state.accounts.map((account) => [account.id, account.name]));
     return [
-      { value: NEW_ASSET, label: t('invest.newAsset'), icon: '＋', pinned: true },
+      ...(allowNew ? [{ value: NEW_ASSET, label: t('invest.newAsset'), icon: '＋', pinned: true }] : []),
       ...[...assets]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((asset) => ({
@@ -68,6 +80,6 @@ export function AssetPicker({ assets, value, onSelect }: { assets: InvestmentAss
           searchOnly: Boolean(asset.closing),
         })),
     ];
-  }, [assets, state.accounts, t]);
-  return <PickerField label={t('invest.asset')} value={value} options={options} onSelect={onSelect} emptyLabel={t('invest.newAsset')} searchable={assets.length > 0} placeholder={t('invest.searchAsset')} />;
+  }, [assets, state.accounts, allowNew, t]);
+  return <PickerField label={label ?? t('invest.asset')} value={value} options={options} onSelect={onSelect} emptyLabel={t(allowNew ? 'invest.newAsset' : 'invest.pickAsset')} searchable={assets.length > 0} placeholder={t('invest.searchAsset')} />;
 }

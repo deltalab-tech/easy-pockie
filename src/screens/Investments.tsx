@@ -94,9 +94,19 @@ export function Investments({ openAssetId, onOpenAsset, notify }: { openAssetId:
           )}
 
           {matured.length > 0 && (
-            <p className="hint-banner warning" role="status">
-              <Icon name="calendar" size={16} /> <span>{t('invest.maturedNotice', { names: matured.map((row) => row.asset.name).join(', ') })}</span>
-            </p>
+            <div className="hint-banner warning matured" role="status">
+              <Icon name="calendar" size={16} />
+              <span>
+                {t('invest.maturedNotice')}
+                <span className="asset-actions">
+                  {matured.map((row) => (
+                    <button key={row.asset.id} type="button" className="btn btn-ghost btn-sm" onClick={() => onOpenAsset(row.asset.id)}>
+                      {row.asset.name}
+                    </button>
+                  ))}
+                </span>
+              </span>
+            </div>
           )}
 
           {section === 'portfolio' && (

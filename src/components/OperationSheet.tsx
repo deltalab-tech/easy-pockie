@@ -115,7 +115,7 @@ export function OperationSheet({ target, onClose, notify, onSaved }: { target: O
           fees,
           rates,
           cash: typedCash,
-          extra: { proceedsKind, rollId: editing?.rollId, notes: notes.trim() },
+          extra: { proceedsKind, rollId: editing?.rollId, exerciseId: editing?.exerciseId, notes: notes.trim() },
           base: editing,
           now,
         })

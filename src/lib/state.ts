@@ -393,6 +393,8 @@ function sanitizeOperation(raw: unknown): InvestmentOperation | null {
   if (raw.proceedsKind === 'dividend' || raw.proceedsKind === 'interest' || raw.proceedsKind === 'rent' || raw.proceedsKind === 'other') next.proceedsKind = raw.proceedsKind;
   const rollId = str(raw.rollId);
   if (rollId) next.rollId = rollId;
+  const exerciseId = str(raw.exerciseId);
+  if (exerciseId) next.exerciseId = exerciseId;
   const notes = str(raw.notes).trim();
   if (notes) next.notes = notes;
   return next;

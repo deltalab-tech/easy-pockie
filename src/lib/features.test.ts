@@ -773,6 +773,8 @@ describe('Google Drive session persistence', () => {
       const explicit = await requestDriveToken('client-id');
       expect(explicit.accessToken).toBe('silent-token');
       expect(requests[1]).toEqual({ prompt: 'consent' });
+      await requestDriveToken('client-id', { loginHint: 'me@example.com' });
+      expect(requests[2]).toEqual({ prompt: '', login_hint: 'me@example.com' });
     } finally {
       vi.unstubAllGlobals();
     }

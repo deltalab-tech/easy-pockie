@@ -5278,3 +5278,12 @@ button.cf-upcoming-row:active {
   flex-direction: column;
   gap: 6px;
 }
+
+.exercise-review {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}

@@ -5,8 +5,9 @@ import { KIND_FIELDS } from '../lib/assetDraft';
 import { formatMoney, formatNumber, formatPercent } from '../lib/currencies';
 import { formatDateShort } from '../lib/date';
 import { useT, type MessageKey } from '../lib/i18n';
-import { assetOperations, isMatured, KIND_ICONS, operationLabelKey, summarizeAsset } from '../lib/investments';
+import { assetOperations, exerciseOutlook, isMatured, KIND_ICONS, operationLabelKey, summarizeAsset } from '../lib/investments';
 import { AssetEditSheet, PriceSheet, RollSheet } from './AssetSheets';
+import { ExerciseSheet } from './ExerciseSheet';
 import { Icon } from './Icons';
 import { OperationSheet, type OperationTarget } from './OperationSheet';
 import { ConfirmDialog, Sheet } from './Sheet';
@@ -21,6 +22,7 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
   const [editing, setEditing] = useState<InvestmentAsset | null>(null);
   const [pricing, setPricing] = useState<InvestmentAsset | null>(null);
   const [rolling, setRolling] = useState<InvestmentAsset | null>(null);
+  const [exercising, setExercising] = useState<InvestmentAsset | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const asset = state.assets.find((item) => item.id === assetId);
@@ -35,6 +37,8 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
   const result = (profit: number, ratio: number | null) => `${money(profit)}${ratio === null ? '' : ` (${formatPercent(ratio, { signed: true })})`}`;
   const open = summary.quantity > 0;
   const fields = KIND_FIELDS[asset.kind];
+  const outlook = asset.kind === 'option' && isMatured(asset, summary.quantity) ? exerciseOutlook(asset, state.assets, state.operations) : null;
+  const exerciseLabel = t(asset.position === 'short' ? 'invest.assigned' : 'invest.exercise');
   const start = (kind: OperationKind) => setOperation({ asset, kind });
 
   const metrics: Array<[MessageKey, string, string?]> = [
@@ -108,9 +112,25 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
               <Icon name="warning" size={16} />
               <span>
                 <strong>{t(asset.kind === 'option' ? 'invest.expiredOn' : 'invest.maturedOn', { date: formatDateShort(asset.maturity) })}</strong> {t(asset.kind === 'option' ? 'invest.expiredHint' : 'invest.maturedHint')}
+                {outlook && (
+                  <>
+                    {' '}
+                    {t(outlook.outcome === 'exercise' ? 'invest.outlookExercise' : 'invest.outlookWorthless', {
+                      name: asset.underlying ?? '',
+                      price: money(outlook.price),
+                      date: formatDateShort(outlook.date),
+                      strike: money(asset.strike ?? 0),
+                    })}
+                  </>
+                )}
                 <span className="asset-actions">
                   {asset.kind === 'option' && (
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOperation({ asset, kind: 'redeem', settle: 'worthless' })}>
+                    <button type="button" className={`btn ${outlook?.outcome === 'exercise' ? 'btn-primary' : 'btn-ghost'} btn-sm`} onClick={() => setExercising(asset)}>
+                      {exerciseLabel}
+                    </button>
+                  )}
+                  {asset.kind === 'option' && (
+                    <button type="button" className={`btn ${outlook?.outcome === 'worthless' ? 'btn-primary' : 'btn-ghost'} btn-sm`} onClick={() => setOperation({ asset, kind: 'redeem', settle: 'worthless' })}>
                       {t('invest.settleWorthless')}
                     </button>
                   )}
@@ -137,6 +157,11 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
             {open && fields.includes('maturity') && (
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRolling(asset)}>
                 <Icon name="repeat" size={16} /> {t('invest.roll')}
+              </button>
+            )}
+            {open && asset.kind === 'option' && !isMatured(asset, summary.quantity) && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setExercising(asset)}>
+                <Icon name="check" size={16} /> {exerciseLabel}
               </button>
             )}
             {open && (
@@ -198,6 +223,13 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
                       {item.quantity > 0 ? ` · ${formatNumber(item.quantity, 8, 0)} × ${money(item.unitPrice)}` : ''}
                       {item.notes ? ` · ${item.notes}` : ''}
                     </small>
+                    {item.exerciseId && (
+                      <span className="entry-row-badges">
+                        <small className="entry-row-badge">
+                          <span>{t('invest.exerciseBadge')}</span>
+                        </small>
+                      </span>
+                    )}
                     {item.rollId && (
                       <span className="entry-row-badges">
                         <small className="entry-row-badge">
@@ -264,6 +296,7 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
       <OperationSheet target={operation} onClose={() => setOperation(null)} notify={notify} />
       <AssetEditSheet asset={editing} onClose={() => setEditing(null)} notify={notify} />
       <PriceSheet asset={pricing} onClose={() => setPricing(null)} notify={notify} />
+      <ExerciseSheet option={exercising} onClose={() => setExercising(null)} notify={notify} />
       <RollSheet asset={rolling} onClose={() => setRolling(null)} notify={notify} onSaved={onOpen} />
       <ConfirmDialog
         open={confirmDelete}

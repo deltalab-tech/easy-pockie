@@ -34,6 +34,8 @@ export interface DriveStorage {
 
 export interface DriveTokenOptions {
   silent?: boolean;
+  /** Account to renew, so that Google neither asks which one nor shows the consent page again. */
+  loginHint?: string | null;
   timeoutMs?: number;
 }
 
@@ -92,7 +94,7 @@ interface GoogleTokenResponse {
 }
 
 interface GoogleTokenClient {
-  requestAccessToken: (overrides?: { prompt?: string }) => void;
+  requestAccessToken: (overrides?: { prompt?: string; login_hint?: string }) => void;
 }
 
 interface GoogleTokenClientConfig {
@@ -190,12 +192,13 @@ export async function requestDriveToken(clientId: string, options: DriveTokenOpt
         finish(() => reject(new DriveError(code, error?.message || type)));
       },
     });
-    const timeoutMs = options.timeoutMs ?? (silent ? 20000 : 180000);
+    const timeoutMs = options.timeoutMs ?? (silent ? 60000 : 180000);
     timer = setTimeout(() => {
       finish(() => reject(new DriveError('auth', 'Authorization timed out')));
     }, timeoutMs);
     try {
-      client.requestAccessToken(silent ? { prompt: '' } : { prompt: 'consent' });
+      const prompt = silent || options.loginHint ? '' : 'consent';
+      client.requestAccessToken(options.loginHint ? { prompt, login_hint: options.loginHint } : { prompt });
     } catch (error) {
       finish(() => reject(new DriveError('auth', error instanceof Error ? error.message : String(error))));
     }
@@ -248,21 +251,52 @@ async function driveFetch(url: string, init: RequestInit, token: string): Promis
 export interface DriveBackupMeta {
   id: string;
   modifiedTime: number | null;
+  /** Device and user that sent the backup; missing in files sent by older versions. */
+  source?: string;
+  /** Last change of the data itself, which is always earlier than the upload. */
+  dataUpdatedAt?: number | null;
+}
+
+const DEVICE_KEY = 'easy-pockie.device';
+let temporaryDevice = '';
+
+/** Identifies this browser and user in the backups they send. */
+export function driveSource(storage: DriveStorage, userId: string): string {
+  let device: string | null = null;
+  try {
+    device = storage.getItem(DEVICE_KEY);
+  } catch {
+    // Storage blocked: the id lasts until the page closes.
+  }
+  if (!device) {
+    device = temporaryDevice ||= Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+    try {
+      storage.setItem(DEVICE_KEY, device);
+    } catch {
+      // Same as above.
+    }
+  }
+  return `${device}/${userId}`;
 }
 
 export async function getDriveBackupMeta(token: string): Promise<DriveBackupMeta | null> {
   const params = new URLSearchParams({
     spaces: 'appDataFolder',
     q: `(name contains '${BACKUP_FILE_PREFIX}' or name = '${LEGACY_DRIVE_BACKUP_NAME}') and trashed = false`,
-    fields: 'files(id,name,modifiedTime)',
+    fields: 'files(id,name,modifiedTime,appProperties)',
     pageSize: '10',
     orderBy: 'modifiedTime desc',
   });
   const response = await driveFetch(`${DRIVE_API}/files?${params.toString()}`, { method: 'GET' }, token);
-  const data = (await response.json()) as { files?: Array<{ id?: string; modifiedTime?: string }> };
+  const data = (await response.json()) as { files?: Array<{ id?: string; modifiedTime?: string; appProperties?: Record<string, string> }> };
   const file = data.files?.[0];
   if (!file?.id) return null;
-  return { id: file.id, modifiedTime: parseModifiedTime(file.modifiedTime) };
+  const meta: DriveBackupMeta = { id: file.id, modifiedTime: parseModifiedTime(file.modifiedTime) };
+  if (file.appProperties?.source) {
+    meta.source = file.appProperties.source;
+    meta.dataUpdatedAt = Number(file.appProperties.dataUpdatedAt) || null;
+  }
+  return meta;
 }
 
 async function findDriveBackupId(token: string): Promise<string | null> {
@@ -283,10 +317,15 @@ export async function uploadBackupToDrive(
   token: string,
   payload: string,
   mayOverwrite: (remote: DriveBackupMeta) => boolean = () => true,
+  origin?: { source: string; dataUpdatedAt: number },
 ): Promise<DriveBackupMeta> {
   const remote = await getDriveBackupMeta(token);
   if (remote && !mayOverwrite(remote)) throw new DriveError('conflict', 'Backup changed elsewhere');
-  const metadata = remote ? { name: backupFileName() } : { name: backupFileName(), parents: ['appDataFolder'] };
+  const metadata = {
+    name: backupFileName(),
+    ...(remote ? {} : { parents: ['appDataFolder'] }),
+    ...(origin ? { appProperties: { source: origin.source, dataUpdatedAt: String(origin.dataUpdatedAt) } } : {}),
+  };
   const boundary = `easy-pockie-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
   const body = [
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
@@ -310,7 +349,10 @@ const CLOCK_TOLERANCE_MS = 2 * 60_000;
 export function remoteChangedElsewhere(
   remote: DriveBackupMeta,
   known: { driveRemoteModifiedAt?: number | null; driveLastSyncedAt: number | null },
+  source?: string,
 ): boolean {
+  // Sent from here, even if the app closed before noting the time of the upload.
+  if (source && remote.source === source) return false;
   if (remote.modifiedTime === null) return false;
   if (known.driveRemoteModifiedAt) return remote.modifiedTime !== known.driveRemoteModifiedAt;
   if (known.driveLastSyncedAt) return remote.modifiedTime > known.driveLastSyncedAt + CLOCK_TOLERANCE_MS;
