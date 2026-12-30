@@ -28,7 +28,7 @@ import {
 const TODAY = '2026-06-15';
 
 function makeAsset(patch: Partial<InvestmentAsset> = {}): InvestmentAsset {
-  return { id: 'a', kind: 'stock', name: 'Asset', currency: 'BRL', accountId: 'acc-bank', autoPrice: false, prices: [], createdAt: 1, updatedAt: 1, ...patch };
+  return { id: 'a', kind: 'stock', name: 'Asset', currency: 'BRL', accountId: 'acc-bank', prices: [], createdAt: 1, updatedAt: 1, ...patch };
 }
 
 let sequence = 0;
@@ -209,7 +209,7 @@ describe('storage', () => {
   it('saves only the fields of the chosen type', () => {
     const draft = { ...emptyDraft('acc-bank', 'BRL'), kind: 'option' as const, underlying: 'PETR4', strike: '38', right: 'put' as const, maturity: '2026-12-18', issuer: 'Bank', benchmark: 'CDI' };
     const asset = draftToAsset(draft, 'x', 1);
-    expect(asset).toMatchObject({ name: 'PETR4 PUT 38 2026-12-18', strike: 38, right: 'put', position: 'long', contractSize: 100, autoPrice: false });
+    expect(asset).toMatchObject({ name: 'PETR4 PUT 38 2026-12-18', strike: 38, right: 'put', position: 'long', contractSize: 100 });
     expect(asset.issuer).toBeUndefined();
     expect(draftToAsset({ ...draft, kind: 'stock', name: 'S' }, 'x', 1).strike).toBeUndefined();
   });

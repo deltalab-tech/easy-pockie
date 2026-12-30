@@ -1,4 +1,4 @@
-import { parseMonthlyQuotes, yahooUrls } from './assetPrices';
+import { parseDailyClose, parseMonthlyQuotes, yahooUrls, type DailyClose } from './assetPrices';
 import type { ChartPayload, RatesFetcher } from './rates';
 
 export interface SymbolMatch {
@@ -63,4 +63,10 @@ export async function fetchLatestQuote(symbol: string, options: RequestOptions =
   const quotes = await firstAnswer(`/v8/finance/chart/${encodeURIComponent(symbol)}?range=1mo&interval=1mo`, (payload: ChartPayload) => parseMonthlyQuotes(payload), options);
   const price = quotes && [...quotes.closes].sort(([a], [b]) => b.localeCompare(a))[0]?.[1];
   return quotes && price ? { currency: quotes.currency, price } : null;
+}
+
+/** Close of a symbol on a day, or on the last trading day of the week before it. */
+export function fetchCloseOn(symbol: string, date: string, options: RequestOptions = {}): Promise<DailyClose | null> {
+  const end = Date.parse(`${date}T00:00:00Z`) / 1000 + 86400;
+  return firstAnswer(`/v8/finance/chart/${encodeURIComponent(symbol)}?period1=${end - 7 * 86400}&period2=${end}&interval=1d`, (payload: ChartPayload) => parseDailyClose(payload, date), options);
 }

@@ -35,6 +35,28 @@ export function parseMonthlyQuotes(payload: ChartPayload, today = todayISO()): M
   return closes.size > 0 ? { currency: MINOR_UNITS[quoted] ?? quoted, closes } : null;
 }
 
+export interface DailyClose {
+  currency: string;
+  price: number;
+  date: string;
+}
+
+/** Last daily close up to `date`. */
+export function parseDailyClose(payload: ChartPayload, date: string): DailyClose | null {
+  const result = payload.chart?.result?.[0];
+  if (!result) return null;
+  const quoted = result.meta?.currency ?? '';
+  const closes = result.indicators?.quote?.[0]?.close ?? [];
+  let last: DailyClose | null = null;
+  (result.timestamp ?? []).forEach((timestamp, index) => {
+    const close = closes[index];
+    if (typeof timestamp !== 'number' || typeof close !== 'number' || !(close > 0)) return;
+    const day = new Date((timestamp + (result.meta?.gmtoffset ?? 0)) * 1000).toISOString().slice(0, 10);
+    if (day <= date && (!last || day >= last.date)) last = { currency: MINOR_UNITS[quoted] ?? quoted, price: close / (MINOR_UNITS[quoted] ? 100 : 1), date: day };
+  });
+  return last;
+}
+
 /** Browsers cannot read Yahoo directly in most cases, so relay services are tried first. */
 export function yahooUrls(path: string): string[] {
   return ['query1', 'query2'].flatMap((host) => {

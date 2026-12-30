@@ -16,7 +16,7 @@ describe('changing the main currency', () => {
     { ...base, tags: [], id: '2', accountId: 'usd', amount: 7.33, currency: 'USD', rate: 4.8, opCurrency: 'EUR', opAmount: 6.1, fee: 1 },
   ] as Entry[];
   state.budgets = [{ id: 'b', categoryId: null, amount: 100, startMonth: '2026-01', createdAt: 1 }];
-  state.assets = [{ id: 'a', kind: 'stock', name: 'A', currency: 'USD', accountId: 'usd', autoPrice: false, prices: [{ date: '2026-05-01', price: 12, rate: 5, manual: true }], createdAt: 1, updatedAt: 1 }] as InvestmentAsset[];
+  state.assets = [{ id: 'a', kind: 'stock', name: 'A', currency: 'USD', accountId: 'usd', prices: [{ date: '2026-05-01', price: 12, rate: 5, manual: true }], createdAt: 1, updatedAt: 1 }] as InvestmentAsset[];
   state.operations = [{ id: 'o', assetId: 'a', kind: 'buy', accountId: 'usd', date: '2026-05-01', quantity: 2, unitPrice: 10, total: 20, fees: 1, rate: 5, cashAmount: -21, cashCurrency: 'USD', cashRate: 5, createdAt: 1, updatedAt: 1 }] as InvestmentOperation[];
   const changed = withMainCurrency(state, 'EUR');
 

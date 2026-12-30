@@ -5287,3 +5287,17 @@ button.cf-upcoming-row:active {
   padding-left: 18px;
   font-size: 13px;
 }
+
+.select-field:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.select-field:disabled:hover {
+  border-color: var(--border);
+}
+
+.avatar-text {
+  font-size: 12px;
+  font-weight: 700;
+}

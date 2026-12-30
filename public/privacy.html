@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Privacy policy of Easy Pockie, a personal finance app that keeps your data in your browser." />
+    <link rel="icon" type="image/png" href="./icons/favicon.png?v=2" />
+    <title>Privacy policy — Easy Pockie</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #fbf6e7; --card: #fffdf6; --text: #241c2b; --soft: #6b6170; --accent: #2452b8; --line: #e6dcc4; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #17121b; --card: #211b26; --text: #f3eef6; --soft: #b3a8ba; --accent: #8fb0ff; --line: #3a3141; } }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, sans-serif; }
+      main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+      nav { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+      article { margin-top: 20px; padding: 8px 20px 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+      h1 { font-size: 26px; line-height: 1.25; }
+      h2 { margin: 26px 0 6px; font-size: 18px; }
+      p, ul { margin: 8px 0; }
+      ul { padding-left: 22px; }
+      a { color: var(--accent); overflow-wrap: anywhere; }
+      .soft { color: var(--soft); font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nav>
+        <a href="./">Easy Pockie</a>
+        <a href="#en">English</a>
+        <a href="#pt" hreflang="pt-BR">Português</a>
+      </nav>
+
+      <article id="en" lang="en">
+        <h1>Easy Pockie privacy policy</h1>
+        <p class="soft">Last updated: December 30, 2026</p>
+        <p>Easy Pockie is a free, open-source personal finance app that runs in your browser. It has no server of its own, no account to create, no ads and no usage tracking. The maintainers of the project do not receive your data and cannot see it.</p>
+
+        <h2>Data kept on your device</h2>
+        <p>Entries, accounts, budgets, investments, settings and the other information you type are stored in your browser on your device. Statement files are read on the device. Receipt images are not stored.</p>
+
+        <h2>Google account and Google Drive (optional)</h2>
+        <p>Only if you connect Google Drive, the app asks Google for permission to:</p>
+        <ul>
+          <li>see your email address, used to show which account is connected and to renew the same connection;</li>
+          <li>keep its own files in the private app folder of your Google Drive (<code>drive.appdata</code>). The app cannot see any other file in your Drive.</li>
+        </ul>
+        <p>This access is used only to save, compare, restore and delete the backup of your data, when you ask for it or when automatic sync is on. The backup goes straight from your browser to your own Google Drive. The temporary access token and your email address stay in your browser. They are not sent to the maintainers, sold, used for advertising, or used to train artificial intelligence models.</p>
+        <p>Easy Pockie's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+        <h2>Other services the app contacts</h2>
+        <ul>
+          <li><strong>Exchange rates and prices:</strong> currency codes, investment symbols, periods and the text typed in the symbol search are sent to Yahoo Finance, usually through the relay services proxy.cors.dev and AllOrigins. Amounts and quantities are not sent.</li>
+          <li><strong>Artificial intelligence (optional):</strong> when you start an analysis or the reading of a receipt, and after your consent, a summary of your finances or the receipt image is sent to the provider in use: LLM7, AI Horde and Pollinations (through proxy.cors.dev) in the free mode, or the provider you configure.</li>
+          <li><strong>Hosting:</strong> the app is served by GitHub Pages, which may record technical data such as your IP address.</li>
+        </ul>
+        <p>These services receive your IP address, as in any internet access, and follow their own privacy policies.</p>
+
+        <h2>Keeping and deleting your data</h2>
+        <ul>
+          <li>Data stays on your device until you delete it in <strong>More → Profile → Delete all my data</strong> or clear the site data in the browser.</li>
+          <li>The Drive backup stays until you use <strong>More → Backup → Delete backup</strong>. Erasing the data on the device does not delete it.</li>
+          <li><strong>Disconnect</strong> ends the access to Google. You can also remove it at <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</li>
+        </ul>
+
+        <h2>Security</h2>
+        <p>All connections use HTTPS. You can protect the app with a PIN or passkey and encrypt backups with a password. Data stored in the browser itself is not encrypted, so also protect the access to your device.</p>
+
+        <h2>Changes and contact</h2>
+        <p>Changes to this policy are published on this page with a new date. For questions, open an issue at <a href="https://github.com/deltalab-tech/easy-pockie/issues">github.com/deltalab-tech/easy-pockie</a>. Issues are public: do not include financial or personal data.</p>
+      </article>
+
+      <article id="pt" lang="pt-BR">
+        <h1>Política de Privacidade do Easy Pockie</h1>
+        <p class="soft">Última atualização: 30 de dezembro de 2026</p>
+        <p>O Easy Pockie é um app de finanças pessoais gratuito e de código aberto que funciona no seu navegador. Ele não tem servidor próprio, cadastro, anúncios nem rastreamento de uso. Os responsáveis pelo projeto não recebem nem conseguem ver seus dados.</p>
+
+        <h2>Dados mantidos no seu aparelho</h2>
+        <p>Lançamentos, contas, orçamentos, investimentos, configurações e as demais informações que você digita ficam guardados no navegador, no seu aparelho. Os arquivos de extrato são lidos no próprio aparelho. As imagens de recibos não são guardadas.</p>
+
+        <h2>Conta Google e Google Drive (opcional)</h2>
+        <p>Somente se você conectar o Google Drive, o app pede ao Google permissão para:</p>
+        <ul>
+          <li>ver seu endereço de e-mail, usado para mostrar qual conta está conectada e renovar a mesma conexão;</li>
+          <li>guardar os próprios arquivos na pasta privada do app no seu Google Drive (<code>drive.appdata</code>). O app não vê nenhum outro arquivo do seu Drive.</li>
+        </ul>
+        <p>Esse acesso serve apenas para salvar, comparar, restaurar e excluir o backup dos seus dados, quando você pede ou quando a sincronização automática está ligada. O backup vai direto do seu navegador para o seu próprio Google Drive. A autorização temporária e seu e-mail ficam no navegador. Eles não são enviados aos responsáveis pelo projeto, vendidos, usados para publicidade nem para treinar modelos de inteligência artificial.</p>
+        <p>O uso e a transferência, pelo Easy Pockie, de informações recebidas das APIs do Google seguem a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados do Usuário dos Serviços de API do Google</a>, incluindo os requisitos de Uso Limitado.</p>
+
+        <h2>Outros serviços acessados pelo app</h2>
+        <ul>
+          <li><strong>Cotações e preços:</strong> códigos de moedas, códigos de investimentos, períodos e o texto digitado na pesquisa de ativos são enviados ao Yahoo Finance, em geral pelos serviços de repasse proxy.cors.dev e AllOrigins. Valores e quantidades não são enviados.</li>
+          <li><strong>Inteligência artificial (opcional):</strong> quando você inicia uma análise ou a leitura de um recibo, e após seu consentimento, um resumo das suas finanças ou a imagem do recibo é enviado ao provedor em uso: LLM7, AI Horde e Pollinations (pelo proxy.cors.dev) no modo gratuito, ou o provedor que você configurar.</li>
+          <li><strong>Hospedagem:</strong> o app é servido pelo GitHub Pages, que pode registrar dados técnicos, como seu endereço IP.</li>
+        </ul>
+        <p>Esses serviços recebem seu endereço IP, como em qualquer acesso à internet, e seguem as próprias políticas de privacidade.</p>
+
+        <h2>Conservação e exclusão dos dados</h2>
+        <ul>
+          <li>Os dados ficam no aparelho até você apagá-los em <strong>Mais → Perfil → Apagar todos os meus dados</strong> ou limpar os dados do site no navegador.</li>
+          <li>O backup no Drive permanece até você usar <strong>Mais → Backup → Excluir backup</strong>. Apagar os dados do aparelho não o exclui.</li>
+          <li><strong>Desconectar</strong> encerra o acesso ao Google. Você também pode removê-lo em <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</li>
+        </ul>
+
+        <h2>Segurança</h2>
+        <p>Todas as conexões usam HTTPS. Você pode proteger o app com PIN ou Passkey e criptografar os backups com senha. Os dados guardados no próprio navegador não são criptografados; por isso, proteja também o acesso ao seu aparelho.</p>
+
+        <h2>Alterações e contato</h2>
+        <p>Alterações nesta política são publicadas nesta página, com nova data. Em caso de dúvidas, abra uma issue em <a href="https://github.com/deltalab-tech/easy-pockie/issues">github.com/deltalab-tech/easy-pockie</a>. As issues são públicas: não inclua dados financeiros ou pessoais.</p>
+      </article>
+    </main>
+  </body>
+</html>

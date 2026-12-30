@@ -392,7 +392,6 @@ function createSampleInvestments(currency: string, lang: Language, now: number):
       name: defaultName(id, lang),
       currency,
       accountId: 'acc-invest',
-      autoPrice: false,
       // The last price is the one of the current month.
       prices: prices.map((price, index) => ({ date: monthEnd(month(prices.length - 1 - index), today), price, manual: true })),
       createdAt: now,

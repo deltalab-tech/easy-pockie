@@ -2,7 +2,7 @@
 const CACHE = 'easy-pockie-__BUILD_ID__';
 const ASSETS = [/* __ASSETS__ */];
 const LANGUAGES = {/* __LANGUAGES__ */};
-const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.png'];
+const CORE = ['./', './index.html', './manifest.webmanifest', './privacy.html', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.png'];
 
 // Static files are the same for everyone, so a `Vary` header must not hide the offline copy.
 const fromCache = (request) => caches.match(request, { ignoreVary: true });
@@ -49,6 +49,12 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Other pages, such as the privacy policy, must not replace the offline copy of the app.
+  const scope = new URL(self.registration.scope).pathname;
+  if (request.mode === 'navigate' && url.pathname !== scope && url.pathname !== `${scope}index.html`) {
+    event.respondWith(fetch(request).catch(() => fromCache(request).then((cached) => cached || fromCache('./index.html'))));
+    return;
+  }
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)

@@ -5,7 +5,7 @@ import { ASSET_KINDS, KIND_ICONS } from '../lib/investments';
 import { useT, type MessageKey } from '../lib/i18n';
 import { useStore } from '../store';
 import { MoneyInput } from './MoneyInput';
-import { AccountPicker } from './PickerField';
+import { AccountPicker, PickerField } from './PickerField';
 import { SuggestInput } from './SuggestInput';
 import { SymbolField } from './SymbolField';
 
@@ -148,30 +148,18 @@ export function AssetFields({
             onChange({ accountId, ...(follows && next ? { currency: next.currency } : {}) });
           }}
         />
-        <label className="labeled-input">
-          <span>{t('invest.currency')}</span>
-          <select className="text-input" value={draft.currency} disabled={currencyLocked} onChange={(event) => onChange({ currency: event.target.value })}>
-            {currencies.map((code) => (
-              <option key={code} value={code}>
-                {code} — {currencyName(code)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <PickerField
+          label={t('invest.currency')}
+          value={draft.currency}
+          options={currencies.map((code) => ({ value: code, label: code, hint: currencyName(code), icon: currencyInfo(code).symbol }))}
+          onSelect={(currency) => onChange({ currency })}
+          emptyLabel={draft.currency}
+          disabled={currencyLocked}
+        />
       </div>
       <small className="field-hint">{t(currencyLocked ? 'invest.currencyLocked' : 'invest.currencyHint')}</small>
 
       <div className="form-row">{fields.map(renderField)}</div>
-
-      {fields.includes('symbol') && (
-        <label className="toggle-row">
-          <span>
-            <strong>{t('invest.autoPrice')}</strong>
-            <small>{t('invest.autoPriceHint')}</small>
-          </span>
-          <input type="checkbox" checked={draft.autoPrice} onChange={(event) => onChange({ autoPrice: event.target.checked })} />
-        </label>
-      )}
 
       <label className="labeled-input">
         <span>{t('invest.notes')}</span>

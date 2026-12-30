@@ -9,7 +9,7 @@ const state = createInitialState('BRL', 'en');
 state.settings.rates = { ...state.settings.rates, BRL: 1, USD: 5 };
 state.accounts = [{ id: 'usd', name: 'Broker', type: 'investment', currency: 'USD', initialBalance: 0, color: '', icon: '' }];
 const stamp = { createdAt: 1, updatedAt: 1 };
-const asset = (id: string, extra: Partial<InvestmentAsset>): InvestmentAsset => ({ id, kind: 'stock', name: id, currency: 'USD', accountId: 'usd', autoPrice: false, prices: [], ...stamp, ...extra });
+const asset = (id: string, extra: Partial<InvestmentAsset>): InvestmentAsset => ({ id, kind: 'stock', name: id, currency: 'USD', accountId: 'usd', prices: [], ...stamp, ...extra });
 const operation = (id: string, assetId: string, kind: InvestmentOperation['kind'], quantity: number, total: number, fees: number, cashAmount: number, extra: Partial<InvestmentOperation> = {}): InvestmentOperation => ({
   id, assetId, kind, accountId: 'usd', date: `2026-0${id}-01`, quantity, unitPrice: quantity ? total / quantity : 0, total, fees, rate: 5, cashAmount, cashCurrency: 'USD', cashRate: 5, ...stamp, ...extra,
 });

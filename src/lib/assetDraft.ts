@@ -8,7 +8,6 @@ export interface AssetDraft {
   accountId: string;
   currency: string;
   symbol: string;
-  autoPrice: boolean;
   exchange: string;
   identifier: string;
   manager: string;
@@ -27,7 +26,7 @@ export interface AssetDraft {
   notes: string;
 }
 
-export type AssetField = Exclude<keyof AssetDraft, 'kind' | 'name' | 'accountId' | 'currency' | 'autoPrice' | 'notes'>;
+export type AssetField = Exclude<keyof AssetDraft, 'kind' | 'name' | 'accountId' | 'currency' | 'notes'>;
 
 /** Fields that make sense for each kind; the others are neither shown nor saved. */
 export const KIND_FIELDS: Record<AssetKind, AssetField[]> = {
@@ -64,7 +63,6 @@ export function assetToDraft(asset: InvestmentAsset): AssetDraft {
     accountId: asset.accountId,
     currency: asset.currency,
     symbol: asset.symbol ?? '',
-    autoPrice: asset.autoPrice || !asset.symbol,
     exchange: asset.exchange ?? '',
     identifier: asset.identifier ?? '',
     manager: asset.manager ?? '',
@@ -86,7 +84,7 @@ export function assetToDraft(asset: InvestmentAsset): AssetDraft {
 
 export function emptyDraft(accountId: string, currency: string): AssetDraft {
   return {
-    ...assetToDraft({ id: '', kind: 'stock', name: '', accountId, currency, autoPrice: true, prices: [], createdAt: 0, updatedAt: 0 }),
+    ...assetToDraft({ id: '', kind: 'stock', name: '', accountId, currency, prices: [], createdAt: 0, updatedAt: 0 }),
     contractSize: '100',
   };
 }
@@ -105,7 +103,6 @@ export function draftToAsset(draft: AssetDraft, id: string, now: number, base?: 
     name: draft.name.trim() || suggestedName(draft),
     currency: draft.currency,
     accountId: draft.accountId,
-    autoPrice: false,
     prices: base?.prices ?? [],
     createdAt: base?.createdAt ?? now,
     updatedAt: now,
@@ -118,10 +115,7 @@ export function draftToAsset(draft: AssetDraft, id: string, now: number, base?: 
     const value = parseField(draft[field]);
     if (has(field) && value !== null && value > 0) next[field] = value;
   }
-  if (next.symbol) {
-    next.symbol = next.symbol.toUpperCase();
-    next.autoPrice = draft.autoPrice;
-  }
+  if (next.symbol) next.symbol = next.symbol.toUpperCase();
   if (draft.kind === 'option') {
     next.right = draft.right;
     next.position = draft.position;
@@ -130,7 +124,7 @@ export function draftToAsset(draft: AssetDraft, id: string, now: number, base?: 
   if (base?.rolledFromId) next.rolledFromId = base.rolledFromId;
   if (base?.closing) next.closing = base.closing;
   // Prices of another symbol or currency no longer apply.
-  if (base && base.symbol === next.symbol && base.currency === next.currency && next.autoPrice) {
+  if (base && base.symbol === next.symbol && base.currency === next.currency) {
     if (base.priceCheckedAt) next.priceCheckedAt = base.priceCheckedAt;
   } else if (base && (base.symbol !== next.symbol || base.currency !== next.currency)) {
     next.prices = base.prices.filter((point) => point.manual);

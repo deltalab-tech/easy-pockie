@@ -349,7 +349,6 @@ function sanitizeAsset(raw: unknown): InvestmentAsset | null {
     name: str(raw.name, raw.id),
     currency: str(raw.currency) || 'USD',
     accountId: str(raw.accountId),
-    autoPrice: raw.autoPrice === true,
     prices: cleanList(raw.prices, sanitizePrice),
     createdAt: finite(raw.createdAt, 0),
     updatedAt: finite(raw.updatedAt, 0),

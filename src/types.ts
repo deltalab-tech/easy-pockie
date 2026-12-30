@@ -195,9 +195,8 @@ export interface InvestmentAsset {
   name: string;
   currency: string;
   accountId: string;
-  /** Yahoo Finance symbol. */
+  /** Yahoo Finance symbol; assets that have one get their prices from there. */
   symbol?: string;
-  autoPrice: boolean;
   exchange?: string;
   /** ISIN, tax id or any other official code. */
   identifier?: string;

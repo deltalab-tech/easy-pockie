@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { InvestmentAsset, InvestmentOperation } from '../types';
 import { buildOperation, closingOf, exerciseKind, exerciseOperations, exerciseOutlook, lastPremiumMode, quantityAt, summarizeAsset, underlyingOf } from './investments';
 
-const asset = (patch: Partial<InvestmentAsset>): InvestmentAsset => ({ id: 'x', kind: 'stock', name: 'X', currency: 'BRL', accountId: 'a', autoPrice: false, prices: [], createdAt: 1, updatedAt: 1, ...patch });
+const asset = (patch: Partial<InvestmentAsset>): InvestmentAsset => ({ id: 'x', kind: 'stock', name: 'X', currency: 'BRL', accountId: 'a', prices: [], createdAt: 1, updatedAt: 1, ...patch });
 const option = (patch: Partial<InvestmentAsset> = {}) =>
   asset({ id: 'opt', kind: 'option', name: 'PETR4 CALL 40', underlying: 'petr4', right: 'call', position: 'long', strike: 40, contractSize: 100, maturity: '2026-11-20', ...patch });
 const stock = asset({ id: 'petr', name: 'Petrobras', symbol: 'PETR4.SA', prices: [{ date: '2026-11-19', price: 43 }] });

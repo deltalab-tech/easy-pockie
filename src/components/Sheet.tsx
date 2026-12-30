@@ -75,6 +75,9 @@ export interface OptionItem {
   searchOnly?: boolean;
 }
 
+/** Currency symbols are text and may be long; emojis are not. */
+export const isTextIcon = (icon?: string) => icon !== undefined && !/\p{Extended_Pictographic}/u.test(icon);
+
 export function OptionSheet({
   open,
   title,
@@ -127,7 +130,7 @@ export function OptionSheet({
             }}
           >
             {option.icon && (
-              <span className="avatar avatar-sm" style={{ background: option.color ? `${option.color}22` : 'var(--surface-2)' }}>
+              <span className={`avatar avatar-sm ${isTextIcon(option.icon) ? 'avatar-text' : ''}`} style={{ background: option.color ? `${option.color}22` : 'var(--surface-2)' }}>
                 {option.icon}
               </span>
             )}

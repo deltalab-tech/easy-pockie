@@ -214,11 +214,11 @@ export interface ExerciseOutlook {
   date: string;
 }
 
-/** Likely end of a matured option, from the last price of its underlying asset. Only a suggestion. */
-export function exerciseOutlook(option: InvestmentAsset, assets: InvestmentAsset[], operations: InvestmentOperation[]): ExerciseOutlook | null {
+/** Likely end of a matured option, from the last price of its underlying asset or from `close`, when given. Only a suggestion. */
+export function exerciseOutlook(option: InvestmentAsset, assets: InvestmentAsset[], operations: InvestmentOperation[], close?: PriceInfo | null): ExerciseOutlook | null {
   const underlying = underlyingOf(option, assets);
   if (!underlying || !option.strike || !option.maturity) return null;
-  const known = priceAt(underlying, assetOperations(operations, underlying.id), option.maturity);
+  const known = close ?? priceAt(underlying, assetOperations(operations, underlying.id), option.maturity);
   // An old price says nothing about the maturity date.
   if (!known || known.date < addDays(option.maturity, -5)) return null;
   const inTheMoney = option.right === 'put' ? known.price < option.strike : known.price > option.strike;

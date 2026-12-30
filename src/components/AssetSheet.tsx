@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { InvestmentAsset, OperationKind } from '../types';
 import { useStore } from '../store';
 import { KIND_FIELDS } from '../lib/assetDraft';
+import { fetchCloseOn } from '../lib/assetSearch';
 import { formatMoney, formatNumber, formatPercent } from '../lib/currencies';
 import { formatDateShort } from '../lib/date';
 import { useT, type MessageKey } from '../lib/i18n';
-import { assetOperations, exerciseOutlook, isMatured, KIND_ICONS, operationLabelKey, summarizeAsset } from '../lib/investments';
+import { assetOperations, exerciseOutlook, isMatured, KIND_ICONS, operationLabelKey, quantityAt, summarizeAsset, underlyingOf, type PriceInfo } from '../lib/investments';
 import { AssetEditSheet, PriceSheet, RollSheet } from './AssetSheets';
 import { ExerciseSheet } from './ExerciseSheet';
 import { Icon } from './Icons';
@@ -25,7 +26,20 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
   const [exercising, setExercising] = useState<InvestmentAsset | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  const [close, setClose] = useState<(PriceInfo & { assetId: string }) | null>(null);
+
   const asset = state.assets.find((item) => item.id === assetId);
+  // Saved prices are monthly; the likely outcome of an option needs the one of its expiration day.
+  const expired = asset?.kind === 'option' && isMatured(asset, quantityAt(assetOperations(state.operations, asset.id))) ? asset : undefined;
+  const underlyingSymbol = expired && underlyingOf(expired, state.assets)?.symbol;
+  useEffect(() => {
+    if (!expired?.maturity || !underlyingSymbol) return;
+    const controller = new AbortController();
+    void fetchCloseOn(underlyingSymbol, expired.maturity, { signal: controller.signal }).then((found) => {
+      if (found && !controller.signal.aborted && found.currency === expired.currency) setClose({ assetId: expired.id, price: found.price, date: found.date });
+    });
+    return () => controller.abort();
+  }, [expired?.id, expired?.maturity, expired?.currency, underlyingSymbol]);
   if (!asset) return null;
 
   const operations = assetOperations(state.operations, asset.id);
@@ -37,7 +51,7 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
   const result = (profit: number, ratio: number | null) => `${money(profit)}${ratio === null ? '' : ` (${formatPercent(ratio, { signed: true })})`}`;
   const open = summary.quantity > 0;
   const fields = KIND_FIELDS[asset.kind];
-  const outlook = asset.kind === 'option' && isMatured(asset, summary.quantity) ? exerciseOutlook(asset, state.assets, state.operations) : null;
+  const outlook = asset.kind === 'option' && isMatured(asset, summary.quantity) ? exerciseOutlook(asset, state.assets, state.operations, close?.assetId === asset.id ? close : null) : null;
   const exerciseLabel = t(asset.position === 'short' ? 'invest.assigned' : 'invest.exercise');
   const start = (kind: OperationKind) => setOperation({ asset, kind });
 
@@ -169,7 +183,7 @@ export function AssetSheet({ assetId, onClose, onOpen, notify }: { assetId: stri
                 <Icon name="edit" size={16} /> {t('invest.updateValue')}
               </button>
             )}
-            {open && asset.autoPrice && asset.symbol && (
+            {open && asset.symbol && (
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"

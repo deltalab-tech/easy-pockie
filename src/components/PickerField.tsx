@@ -7,16 +7,16 @@ import { useT } from '../lib/i18n';
 import { KIND_ICONS, ledgerState } from '../lib/investments';
 import { accountBalances } from '../lib/stats';
 import { Icon } from './Icons';
-import { OptionSheet, type OptionItem } from './Sheet';
+import { isTextIcon, OptionSheet, type OptionItem } from './Sheet';
 
 /** Button that opens a list of options, the same one used to choose accounts and categories for entries. */
-export function PickerField({ label, value, options, onSelect, emptyLabel, searchable, placeholder }: { label: string; value: string; options: OptionItem[]; onSelect: (value: string) => void; emptyLabel: string; searchable?: boolean; placeholder?: string }) {
+export function PickerField({ label, value, options, onSelect, emptyLabel, searchable, placeholder, disabled }: { label: string; value: string; options: OptionItem[]; onSelect: (value: string) => void; emptyLabel: string; searchable?: boolean; placeholder?: string; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const selected = options.find((option) => option.value === value);
   return (
     <>
-      <button type="button" className="select-field" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <span className="avatar avatar-sm" style={{ background: selected?.color ? `${selected.color}22` : 'var(--surface-2)' }}>
+      <button type="button" className="select-field" aria-haspopup="dialog" disabled={disabled} onClick={() => setOpen(true)}>
+        <span className={`avatar avatar-sm ${isTextIcon(selected?.icon) ? 'avatar-text' : ''}`} style={{ background: selected?.color ? `${selected.color}22` : 'var(--surface-2)' }}>
           {selected?.icon ?? '🏦'}
         </span>
         <span className="select-field-text">

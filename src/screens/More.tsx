@@ -12,6 +12,7 @@ import { LanguageSelect } from '../components/LanguageSelect';
 import { BackupPanel } from '../components/BackupPanel';
 import { SectionTabs } from '../components/SectionTabs';
 import { Icon } from '../components/Icons';
+import { PrivacyLink } from '../components/PrivacyLink';
 import { ConfirmDialog } from '../components/Sheet';
 import { AccountSheet, CategorySheet, TagSheet } from '../components/ManageSheets';
 import { CurrencyOptions } from '../components/CurrencyOptions';
@@ -571,6 +572,9 @@ export function More({ notify }: { notify: (message: string) => void }) {
               <a className="repo-link" href="https://github.com/deltalab-tech/easy-pockie" target="_blank" rel="noreferrer">
                 https://github.com/deltalab-tech/easy-pockie
               </a>
+            </p>
+            <p>
+              <PrivacyLink />
             </p>
             <p className="muted small">{t('more.aboutPwa')}</p>
           </section>

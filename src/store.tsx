@@ -799,7 +799,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const current = stateRef.current;
       if (!current) return { ok: false, error: tr('store.notLoaded') };
       const due = current.assets.filter((asset) => {
-        if (!asset.autoPrice || !asset.symbol || (options.ids && !options.ids.includes(asset.id))) return false;
+        if (!asset.symbol || (options.ids && !options.ids.includes(asset.id))) return false;
         // A finished investment only needs the prices of the months it was held.
         if (asset.closing && asset.prices.some((point) => !point.manual)) return false;
         return options.force || !asset.priceCheckedAt || Date.now() - asset.priceCheckedAt > PRICE_REFRESH_MS;
@@ -841,7 +841,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // Changes when an asset starts needing quotes, which fetches them right after it is saved.
   const uncheckedAssets = state.assets
-    .filter((asset) => asset.autoPrice && asset.symbol && !asset.priceCheckedAt)
+    .filter((asset) => asset.symbol && !asset.priceCheckedAt)
     .map((asset) => `${asset.id}:${asset.symbol}`)
     .join('|');
 

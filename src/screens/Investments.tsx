@@ -31,7 +31,7 @@ export function Investments({ openAssetId, onOpenAsset, notify }: { openAssetId:
   const rows = useMemo(() => portfolioRows(state, month), [state, month]);
   const months = useMemo(() => portfolioMonths(state, month), [state, month]);
   const money = (value: number) => formatMoney(value, main);
-  const hasQuotes = state.assets.some((asset) => asset.autoPrice && asset.symbol && !asset.closing);
+  const hasQuotes = state.assets.some((asset) => asset.symbol && !asset.closing);
 
   useEffect(() => {
     window.scrollTo({ top: 0 });

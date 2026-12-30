@@ -76,8 +76,7 @@ export function SymbolField({ draft, onChange, currencyLocked, supported }: { dr
       placeholder={draft.kind === 'crypto' ? 'BTC-USD' : draft.kind === 'commodity' ? 'GC=F' : 'AAPL, PETR4.SA, SAP.DE'}
       onChange={(symbol) => {
         onChange({ symbol });
-        // With automatic prices off, nothing is sent.
-        setQuery(draft.autoPrice ? symbol : '');
+        setQuery(symbol);
       }}
       onPick={(symbol) => void pick(symbol)}
       suggestions={matches.map((item) => ({ value: item.symbol, label: `${item.symbol} · ${item.name}`, hint: [item.type, item.exchange].filter(Boolean).join(' · ') }))}
@@ -98,7 +97,7 @@ export function SymbolField({ draft, onChange, currencyLocked, supported }: { dr
           </span>
         </p>
       ) : (
-        <small className="field-hint">{t(draft.autoPrice ? 'invest.symbolHint' : 'invest.symbolOffHint')}</small>
+        <small className="field-hint">{t('invest.symbolHint')}</small>
       )}
     </SuggestInput>
   );
