@@ -225,13 +225,28 @@ export function exerciseOutlook(option: InvestmentAsset, assets: InvestmentAsset
   return { outcome: inTheMoney ? 'exercise' : 'worthless', price: known.price, date: known.date };
 }
 
-/** Closes the option at zero and trades its underlying asset at the strike, as a linked pair. */
+/** Where the premium counts: in the result of the option, or in the price of the underlying asset. */
+export type PremiumMode = 'result' | 'cost';
+
+/** The choice made in the last exercise. */
+export function lastPremiumMode(operations: InvestmentOperation[], assets: InvestmentAsset[]): PremiumMode {
+  const options = new Set(assets.filter((asset) => asset.kind === 'option').map((asset) => asset.id));
+  const last = sortOperations(operations.filter((operation) => operation.exerciseId && options.has(operation.assetId))).pop();
+  return last && last.total > 0 ? 'cost' : 'result';
+}
+
+/**
+ * Closes the option and trades its underlying asset, as a linked pair. The option closes at zero, or at
+ * its average premium when that moves to the price of the underlying asset; the cash is the same.
+ */
 export function exerciseOperations(input: {
   ids: [string, string, string];
   option: InvestmentAsset;
   underlying: InvestmentAsset;
   contracts: number;
   strike: number;
+  /** Average premium per unit to move to the underlying asset; 0 keeps it in the option. */
+  premium?: number;
   accountId: string;
   cashCurrency: string;
   date: string;
@@ -242,14 +257,18 @@ export function exerciseOperations(input: {
   const { option, underlying, contracts, strike, now } = input;
   const shared = { accountId: input.accountId, cashCurrency: input.cashCurrency, date: input.date, rates: input.rates, extra: { exerciseId: input.ids[2] } };
   const quantity = round8(contracts * contractSizeOf(option));
+  const unitPrice = input.premium ?? 0;
+  const premium = roundAmount(quantity * unitPrice, option.currency);
+  // A premium paid makes the purchase dearer or the sale worth less; one received does the opposite.
+  const total = roundAmount(quantity * strike + (option.right === 'put' ? -premium : premium), option.currency);
   return [
-    buildOperation({ ...shared, id: input.ids[0], asset: option, kind: 'redeem', trade: { quantity: contracts, unitPrice: 0, total: 0 }, fees: 0, now }),
+    buildOperation({ ...shared, id: input.ids[0], asset: option, kind: 'redeem', trade: { quantity: contracts, unitPrice, total: premium }, fees: 0, now }),
     buildOperation({
       ...shared,
       id: input.ids[1],
       asset: underlying,
       kind: exerciseKind(option),
-      trade: { quantity, unitPrice: strike, total: roundAmount(quantity * strike, option.currency) },
+      trade: { quantity, unitPrice: premium ? round8(total / quantity) : strike, total },
       fees: input.fees,
       now: now + 1,
     }),
